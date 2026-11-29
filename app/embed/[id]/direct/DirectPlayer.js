@@ -20,7 +20,7 @@ function loadHls() {
     });
 }
 
-export default function DirectPlayer({ id, name, mode, base, vlc = true }) {
+export default function DirectPlayer({ id, name, mode, base, vlc = true, info }) {
     useEffect(() => {
         let dead = false;
         const tellParent = () => { try { window.parent.postMessage({ msPlayer: 'fail', mode, why: 'load' }, '*'); } catch (e) { /* ignore */ } };
@@ -34,10 +34,11 @@ export default function DirectPlayer({ id, name, mode, base, vlc = true }) {
                 ? `${base}/hls/${encodeURIComponent(id)}/master.m3u8`
                 : `${base}/d/${encodeURIComponent(id)}/${encodeURIComponent(name || 'video.mp4')}?inline=1`;
             window.msDirect.vlc = vlc !== false;
+            window.msDirect.info = info || {}; // what the file name says (resolution, codec) and its size: shown in the Quality menu
             window.msDirect.load(url, tellParent, mode === 'hls' ? '' : `${base}/tracks/${encodeURIComponent(id)}`);
         })();
         return () => { dead = true; try { window.msDirect && window.msDirect.stop(); } catch (e) { /* ignore */ } };
-    }, [id, name, mode, base, vlc]);
+    }, [id, name, mode, base, vlc, info]);
 
     return (
         <div style={{ position: 'fixed', inset: 0, background: '#000', ['--accent-color']: '#ef4444', ['--accent-rgb']: '239,68,68', fontFamily: 'system-ui, sans-serif' }}>
@@ -57,9 +58,11 @@ export default function DirectPlayer({ id, name, mode, base, vlc = true }) {
                     <small>Switching to the next server...</small>
                     <div className="row"><button data-a="retry">Retry</button><button className="alt" data-a="next">Next server</button></div>
                 </div>
+                <div className="dp-resume"><span>Resume from <b className="rt">0:00</b>?</span><button data-a="rs0">From start</button><button className="pri" data-a="rs1">Resume</button></div>
                 <div className="dp-menu"></div>
                 <div className="dp-shade"></div>
                 <div className="dp-bar">
+                    <div className="dp-times"><span className="dp-cur">0:00</span><span className="dp-dur">0:00</span></div>
                     <div className="dp-seek"><div className="dp-track"><div className="dp-buf"></div><div className="dp-fill"></div><div className="dp-knob"></div></div><div className="dp-tip"><div className="dp-th"></div><span>0:00</span></div></div>
                     <div className="dp-row">
                         <button className="dp-b dp-pp" aria-label="Play or pause"></button>
@@ -69,10 +72,14 @@ export default function DirectPlayer({ id, name, mode, base, vlc = true }) {
                             <button className="dp-b dp-mute" aria-label="Mute"></button>
                             <input className="dp-vol" type="range" min="0" max="1" step="0.05" defaultValue="1" aria-label="Volume" />
                         </span>
-                        <span className="dp-time"><span className="dp-cur">0:00</span> / <span className="dp-dur">0:00</span></span>
                         <span className="dp-sp"></span>
-                        <button className="dp-b dp-cog" aria-label="Settings"></button>
-                        <button className="dp-b dp-pip" aria-label="Picture in picture"></button>
+                        <button className="dp-b dp-more" aria-label="More" title="More"></button>
+                        <button className="dp-b dp-pip" aria-label="Picture in picture" title="Picture in picture"></button>
+                        <button className="dp-b dp-fit" aria-label="Fit or fill the screen" title="Fit / fill"></button>
+                        <button className="dp-t dp-spd" aria-label="Playback speed" title="Playback speed">1x</button>
+                        <button className="dp-t dp-aud" aria-label="Audio"></button>
+                        <button className="dp-t dp-cc" aria-label="Subtitles"></button>
+                        <button className="dp-t dp-q" aria-label="Quality"></button>
                         <button className="dp-b dp-fs" aria-label="Fullscreen"></button>
                     </div>
                 </div>
