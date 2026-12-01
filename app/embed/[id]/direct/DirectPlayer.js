@@ -32,7 +32,7 @@ export default function DirectPlayer({ id, name, mode, base, vlc = true, info })
             new Function(DIRECT_JS)();
             const url = mode === 'hls'
                 ? `${base}/hls/${encodeURIComponent(id)}/master.m3u8`
-                : `${base}/d/${encodeURIComponent(id)}/${encodeURIComponent(name || 'video.mp4')}?inline=1`;
+                : `${base}/p/${encodeURIComponent(id)}/${encodeURIComponent(name || 'video.mp4')}`; // /p/ = the player's own stream: only a browser video element may read it (no download managers); /d/ stays the public download link
             window.msDirect.vlc = vlc !== false;
             window.msDirect.info = info || {}; // what the file name says (resolution, codec) and its size: shown in the Quality menu
             window.msDirect.load(url, tellParent, mode === 'hls' ? '' : `${base}/tracks/${encodeURIComponent(id)}`);
@@ -44,10 +44,11 @@ export default function DirectPlayer({ id, name, mode, base, vlc = true, info })
         <div style={{ position: 'fixed', inset: 0, background: '#000', ['--accent-color']: '#ef4444', ['--accent-rgb']: '239,68,68', fontFamily: 'system-ui, sans-serif' }}>
             <style dangerouslySetInnerHTML={{ __html: DIRECT_CSS }} />
             <div className="dp" id="directPlayer" data-id={id}>
-                <video playsInline preload="metadata"></video>
+                <video playsInline preload="metadata" controlsList="nodownload" draggable={false}></video>
                 <div className="dp-top"></div>
                 <div className="dp-load"></div>
                 <button className="dp-big" aria-label="Play"></button>
+                <div className="dp-pf"></div>
                 <div className="dp-flash l"></div><div className="dp-flash r"></div>
                 <div className="dp-sub"></div>
                 <div className="dp-toast"></div>
@@ -60,6 +61,7 @@ export default function DirectPlayer({ id, name, mode, base, vlc = true, info })
                 </div>
                 <div className="dp-resume"><span>Resume from <b className="rt">0:00</b>?</span><button data-a="rs0">From start</button><button className="pri" data-a="rs1">Resume</button></div>
                 <div className="dp-menu"></div>
+                <div className="dp-ctx"></div>
                 <div className="dp-shade"></div>
                 <div className="dp-bar">
                     <div className="dp-times"><span className="dp-cur">0:00</span><span className="dp-dur">0:00</span></div>
