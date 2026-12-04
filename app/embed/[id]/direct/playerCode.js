@@ -430,7 +430,7 @@ export const DIRECT_JS = String.raw`(function () {
     else if (typeof v.mozHasAudio === 'boolean') silent = v.mozHasAudio === false;
     else if (v.audioTracks && typeof v.audioTracks.length === 'number') silent = v.audioTracks.length === 0;
     if (!silent) return;
-    note.innerHTML = '<b>No sound?</b> This file\'s audio format (AC3 / EAC3 / DTS) is not supported by your browser, so only the picture plays. ' +
+    note.innerHTML = '<b>No sound?</b> This file\'s audio format (AC3 / EAC3 / DTS) is not supported by this player, so only the picture plays. Open the ⋯ menu and choose <b>Pro engine</b> to hear it, or use VLC. ' +
       'The <b>HLS</b> server (if listed) or another server will have sound.<div class="row"><button class="pri" data-n="next">Try another server</button><button data-n="close">Keep watching</button></div>';
     note.classList.add('show');
   }
@@ -637,6 +637,7 @@ export const DIRECT_JS = String.raw`(function () {
   function menuMain() {
     var h = '<h4>More</h4>';
     if (!isHls && curUrl && window.msDirect.vlc !== false) h += '<button data-a="vlc"><span class="dp-vlc">' + ICON.vlc + 'Open in VLC <small>(all audio + subtitles)</small></span></button>';
+    if (!isHls) h += '<button data-a="pro"><span>Pro engine <small>(DDP 5.1, chapters, HEVC, MKV)</small></span></button>';
     h += '<button data-a="stats"><span>Stats for nerds</span></button><button data-a="dl"><span>Download page</span></button>';
     return h;
   }
@@ -674,6 +675,7 @@ export const DIRECT_JS = String.raw`(function () {
     if (d.s) { v.playbackRate = parseFloat(d.s); say('Speed ' + d.s + 'x', 1200); }
     if (d.a === 'fit') box.classList.toggle('fill');
     if (d.a === 'vlc') openVlc();
+    if (d.a === 'pro') { store('ms_engine_' + ID, 'pro'); try { var pu = new URL(location.href); pu.searchParams.set('e', 'pro'); location.replace(pu.toString()); } catch (e) { location.reload(); } }
     if (d.a === 'stats') stats.classList.toggle('show');
     if (d.a === 'dl') window.open(location.origin + '/file/' + ID, '_blank');
     drawMenu(); if (!keep) menu.classList.remove('open');
