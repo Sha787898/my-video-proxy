@@ -1,0 +1,8 @@
+Third-party software notice
+
+The video decoder in this folder (core.js, core.wasm) is based on "Movi Player" by MrUjjwalG
+(https://github.com/MrUjjwalG/movi-player), version 0.4.1, licensed under the Apache License, Version 2.0.
+It uses FFmpeg libraries compiled to WebAssembly (LGPL).
+
+This copy has been modified: identifiers and element names were renamed. No functionality was removed.
+A copy of the Apache License 2.0 is in LICENSE.txt next to this file.
