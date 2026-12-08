@@ -1,22 +1,28 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { parseTitle, subLine } from '../../../utils/titleParse';
 
 // ===== Pro engine =====
-// Plays what a normal <video> cannot: MKV, HEVC / AV1, DDP 5.1 (E-AC3), DTS, TrueHD, embedded chapters, every embedded audio track
-// and subtitle. It uses the open-source Movi player (Apache-2.0, https://github.com/mrujjwalg/movi-player): FFmpeg compiled to WASM
-// + WebCodecs, no server transcoding. The engine files are loaded on demand from a CDN; to host them yourself copy
-// dist/element.slim.js and dist/movi.wasm of the npm package "movi-player" to /public/player/movi and set NEXT_PUBLIC_MOVI_BASE=/player/movi.
-const MOVI = (process.env.NEXT_PUBLIC_MOVI_BASE || 'https://cdn.jsdelivr.net/npm/movi-player@0.4.1/dist').replace(/\/+$/, '');
-const importModule = new Function('u', 'return import(u)'); // a plain dynamic import: the bundler must not try to bundle the CDN file
+// Plays what a normal <video> cannot: MKV, HEVC / AV1, DDP 5.1 (E-AC3), DTS, TrueHD, embedded chapters, every audio track and subtitle.
+// The decoder is an Apache-2.0 open-source WebAssembly player (see THIRD_PARTY_NOTICES.txt), served from /player/pro with neutral names.
+const BASE = (process.env.NEXT_PUBLIC_PRO_BASE || '/player/pro').replace(/\/+$/, '');
+const TAG = 'ps-player';
+const importModule = new Function('u', 'return import(u)'); // a plain dynamic import: the bundler must not try to bundle the engine
 const ACCENT = '#ef4444 #ff8a8f';
+const SKIP_MS = 8000;
+
+const LANG = { hin: 'Hindi', eng: 'English', ben: 'Bangla', tam: 'Tamil', tel: 'Telugu', mal: 'Malayalam', kan: 'Kannada', mar: 'Marathi', guj: 'Gujarati', pan: 'Punjabi', urd: 'Urdu', nep: 'Nepali', ara: 'Arabic', jpn: 'Japanese', kor: 'Korean', chi: 'Chinese', zho: 'Chinese', fre: 'French', fra: 'French', ger: 'German', deu: 'German', spa: 'Spanish', por: 'Portuguese', ita: 'Italian', rus: 'Russian', tur: 'Turkish', tha: 'Thai', ind: 'Indonesian', vie: 'Vietnamese', dut: 'Dutch', nld: 'Dutch', swe: 'Swedish', pol: 'Polish', ukr: 'Ukrainian', per: 'Persian', fas: 'Persian', heb: 'Hebrew', gre: 'Greek', ell: 'Greek', cze: 'Czech', ces: 'Czech', dan: 'Danish', fin: 'Finnish', nor: 'Norwegian', hun: 'Hungarian', rum: 'Romanian', ron: 'Romanian' };
+const langName = (c) => LANG[String(c || '').toLowerCase()] || '';
+const INTRO_RE = /\b(intro|opening|op\d*|title sequence|recap|previously|cold open)\b/i;
+const OUTRO_RE = /\b(outro|ending|ed\d*|end credits|credits|closing)\b/i;
 
 const CSS = `
-.pp { position:fixed; inset:0; background:#000; overflow:hidden; --movi-radius:14px; }
-.pp movi-player { position:absolute; inset:0; display:block; width:100%; height:100%; }
-.pp-load { position:absolute; inset:0; z-index:5; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; color:#e5e7eb; font:600 13px system-ui,sans-serif; background:radial-gradient(900px 500px at 50% 35%, rgba(239,68,68,.16), transparent 65%), #05070d; transition:opacity .45s ease, visibility .45s; }
+.pp { position:fixed; inset:0; background:#000; overflow:hidden; }
+.pp ${TAG} { position:absolute; inset:0; display:block; width:100%; height:100%; }
+.pp-load { position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; color:#e5e7eb; font:600 13px system-ui,sans-serif; background:radial-gradient(900px 500px at 50% 35%, rgba(239,68,68,.16), transparent 65%), #05070d; transition:opacity .45s ease, visibility .45s; }
 .pp-load.out { opacity:0; visibility:hidden; pointer-events:none; }
-.pp-orb { position:relative; width:74px; height:74px; perspective:300px; }
+.pp-orb { position:relative; width:74px; height:74px; }
 .pp-orb i { position:absolute; inset:0; border-radius:50%; border:2px solid transparent; border-top-color:#ef4444; border-right-color:rgba(239,68,68,.35); animation:ppSpin 1.1s linear infinite; }
 .pp-orb i:nth-child(2) { inset:9px; border-top-color:#ff8a8f; border-right-color:rgba(255,138,143,.3); animation-duration:1.6s; animation-direction:reverse; }
 .pp-orb i:nth-child(3) { inset:20px; border-top-color:#fff; border-right-color:rgba(255,255,255,.25); animation-duration:2.2s; }
@@ -26,75 +32,181 @@ const CSS = `
 .pp-t { text-align:center; line-height:1.5; } .pp-t small { display:block; color:#94a3b8; font-weight:500; font-size:12px; }
 .pp-bar { width:180px; height:3px; border-radius:3px; background:rgba(255,255,255,.1); overflow:hidden; } .pp-bar i { display:block; width:40%; height:100%; border-radius:3px; background:linear-gradient(90deg,transparent,#ef4444,#ff8a8f,transparent); animation:ppBar 1.3s ease-in-out infinite; }
 @keyframes ppBar { from { transform:translateX(-120%); } to { transform:translateX(320%); } }
-.pp-btn { margin-top:2px; height:38px; padding:0 18px; border:0; border-radius:999px; background:rgba(255,255,255,.12); color:#fff; font:700 13px system-ui,sans-serif; cursor:pointer; transition:transform .18s, background .18s, box-shadow .18s; }
+.pp-btn { height:38px; padding:0 18px; border:0; border-radius:999px; background:rgba(255,255,255,.12); color:#fff; font:700 13px system-ui,sans-serif; cursor:pointer; transition:transform .18s, background .18s, box-shadow .18s; }
 .pp-btn:hover { background:rgba(239,68,68,.85); transform:translateY(-2px) scale(1.03); box-shadow:0 8px 24px rgba(239,68,68,.35); }
-@media (prefers-reduced-motion: reduce) { .pp-orb i, .pp-orb b, .pp-bar i { animation-duration:6s; } }
+/* title, like a streaming app: name, year or season / episode, languages */
+.pp-head { position:absolute; left:0; right:0; top:0; z-index:4; padding:22px 26px 54px; pointer-events:none; opacity:0; transform:translateY(-8px); transition:opacity .35s ease, transform .35s ease; background:linear-gradient(180deg, rgba(0,0,0,.78), rgba(0,0,0,.35) 60%, transparent); }
+.pp-head.on { opacity:1; transform:none; }
+.pp-head h1 { margin:0; font:800 clamp(22px,3.4vw,38px)/1.1 system-ui,-apple-system,"Segoe UI",sans-serif; letter-spacing:-.02em; color:#fff; text-shadow:0 2px 14px rgba(0,0,0,.6); max-width:80%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pp-head p { margin:8px 0 0; font:600 clamp(13px,1.5vw,17px)/1.3 system-ui,sans-serif; color:#cbd5e1; text-shadow:0 1px 8px rgba(0,0,0,.7); }
+.pp-head p b { color:#fdba74; font-weight:700; }
+.pp-head p.src { font-size:12px; color:#94a3b8; letter-spacing:.04em; margin-top:6px; }
+/* skip intro / credits */
+.pp-skip { position:absolute; right:22px; bottom:104px; z-index:5; display:flex; flex-direction:column; align-items:stretch; border:1px solid rgba(255,255,255,.28); border-radius:12px; background:rgba(16,18,24,.74); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); color:#fff; cursor:pointer; overflow:hidden; font:800 14px system-ui,sans-serif; letter-spacing:.01em; box-shadow:0 12px 34px rgba(0,0,0,.5); animation:ppSkipIn .45s cubic-bezier(.2,.9,.3,1.3) both; transition:transform .2s cubic-bezier(.2,.9,.3,1.4), background .2s, border-color .2s, box-shadow .2s; }
+.pp-skip span { display:flex; align-items:center; gap:8px; padding:11px 16px 10px; } .pp-skip svg { width:18px; height:18px; transition:transform .25s; }
+.pp-skip i { display:block; height:3px; background:linear-gradient(90deg,#ef4444,#ff8a8f); transform-origin:left; animation:ppSkipT ${SKIP_MS}ms linear forwards; }
+.pp-skip:hover { transform:translateY(-3px) scale(1.04); background:rgba(239,68,68,.9); border-color:rgba(255,255,255,.55); box-shadow:0 18px 40px -8px rgba(239,68,68,.6); } .pp-skip:hover svg { transform:translateX(4px); } .pp-skip:active { transform:scale(.95); }
+@keyframes ppSkipIn { from { opacity:0; transform:translateX(26px) scale(.92); } to { opacity:1; transform:none; } } @keyframes ppSkipT { from { transform:scaleX(1); } to { transform:scaleX(0); } }
+@media (max-width:600px) { .pp-head { padding:14px 16px 40px; } .pp-head h1 { max-width:92%; } .pp-skip { right:12px; bottom:92px; font-size:13px; } }
+@media (prefers-reduced-motion: reduce) { .pp-orb i, .pp-orb b, .pp-bar i { animation-duration:6s; } .pp-skip { animation:none; } }
 `;
+// styles inside the player's own (shadow) page: the chips we add to its quality and audio menus
+const INNER_CSS = `.ms-chip{margin-left:8px;padding:2px 7px;border-radius:6px;font:700 10px system-ui,sans-serif;letter-spacing:.03em;background:rgba(255,255,255,.1);color:#cbd5e1;white-space:nowrap;display:inline-block;vertical-align:middle}.ms-chip.hdr{background:rgba(251,191,36,.2);color:#fcd34d}.ms-chip.cd{background:rgba(56,189,248,.16);color:#7dd3fc}`;
 
-export default function ProPlayer({ id, name, base, vlc = true }) {
+const rate = (br) => (br ? `${(br / 1e6).toFixed(br >= 1e7 ? 0 : 1)} Mbps` : '');
+const sizeTxt = (b) => (!b ? '' : b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.round(b / 1048576)} MB`);
+
+export default function ProPlayer({ id, name, base }) {
     const host = useRef(null);
     const [stage, setStage] = useState('engine'); // engine | file | ready | slow | error
     const [msg, setMsg] = useState('');
+    const [why, setWhy] = useState('');
+    const [hot, setHot] = useState(true);
+    const [paused, setPaused] = useState(true);
+    const [langs, setLangs] = useState([]);
+    const [meta, setMeta] = useState(null);
+    const [skip, setSkip] = useState(null); // { label, to, key }
+    const t = parseTitle(name);
 
     useEffect(() => {
-        let dead = false; let el = null; let slow = null;
+        let dead = false; let el = null; let slow = null; let mo = null; let skipTimer = null; let sub = null;
+        const chapters = []; const dismissed = new Set(); let info = null;
         const toLite = () => { try { const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
+
+        // chips in the player's quality / audio menus: codec, SDR or HDR, Mbps, size (it reads them from our own file facts)
+        const decorate = () => {
+            const sr = el && el.shadowRoot; if (!sr) return;
+            if (!sr.querySelector('style[data-ms]')) { const st = document.createElement('style'); st.setAttribute('data-ms', '1'); st.textContent = INNER_CSS; sr.appendChild(st); }
+            const mk = (txt, cls) => { const s = document.createElement('span'); s.className = `ms-chip ${cls || ''}`; s.textContent = txt; return s; };
+            if (info) sr.querySelectorAll('.ps-quality-item').forEach((row) => {
+                if (row.querySelector('.ms-chip')) return;
+                const lab = row.querySelector('.ps-quality-label');
+                const txt = ((lab || row).textContent || '').trim();
+                if (!txt || /^auto/i.test(txt) || txt.indexOf('\u00b7') >= 0) return; // our extra versions already carry their details in the name
+                const orig = /^original/i.test(txt);
+                const parts = [];
+                if (info.vc) parts.push(mk(info.vc, 'cd'));
+                parts.push(info.hdr ? mk(info.hdr, 'hdr') : mk('SDR'));
+                if (orig && info.br) parts.push(mk(rate(info.br)));
+                if (orig && info.size) parts.push(mk(sizeTxt(info.size)));
+                const wrap = row.querySelector('.ps-quality-label-wrap') || row;
+                parts.forEach((x) => wrap.appendChild(x));
+            });
+            sr.querySelectorAll('.ps-audio-track-item *').forEach((n) => { // Dolby names people know
+                if (n.children.length === 0 && /\b(EAC3|AC3)\b/.test(n.textContent)) n.textContent = n.textContent.replace(/\bEAC3\b/, 'DD+').replace(/\bAC3\b/, 'DD');
+            });
+        };
+
+        const onTime = () => {
+            if (!el || !chapters.length) return;
+            const tm = el.currentTime || 0;
+            let i = -1;
+            for (let k = 0; k < chapters.length; k++) if (chapters[k].t <= tm + 0.05) i = k;
+            const c = i >= 0 ? chapters[i] : null;
+            const kind = c ? (INTRO_RE.test(c.title) ? 'intro' : OUTRO_RE.test(c.title) ? 'outro' : '') : '';
+            if (!c || !kind || dismissed.has(i)) { setSkip((s) => (s && s.key !== i ? null : s && !c ? null : s)); return; }
+            const end = i + 1 < chapters.length ? chapters[i + 1].t : (el.duration || 0);
+            if (!(end > tm + 1.5)) { setSkip(null); return; }
+            setSkip((s) => {
+                if (s && s.key === i) return s;
+                clearTimeout(skipTimer);
+                skipTimer = setTimeout(() => { dismissed.add(i); setSkip(null); }, SKIP_MS);
+                return { key: i, to: end, label: kind === 'intro' ? (/recap|previous/i.test(c.title) ? 'Skip Recap' : 'Skip Intro') : 'Skip Credits' };
+            });
+        };
+
         (async () => {
             try {
-                const tracksP = fetch(`${base}/tracks/${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-                await importModule(`${MOVI}/element.slim.js`);
-                await customElements.whenDefined('movi-player');
-                const tr = (await tracksP) || {};
+                const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+                const metaP = get(`${base}/meta/${encodeURIComponent(id)}`); const tracksP = get(`${base}/tracks/${encodeURIComponent(id)}`);
+                await importModule(`${BASE}/core.js`);
+                await customElements.whenDefined(TAG);
+                const [mj, tr0] = await Promise.all([metaP, tracksP]);
+                const tr = tr0 || {};
+                info = mj && mj.ok ? mj.meta : null;
                 if (dead) return;
+                if (info) { setMeta(info); if (Array.isArray(info.audios)) setLangs([...new Set(info.audios.map((a) => langName(a.lang)).filter(Boolean))]); }
                 setStage('file');
                 const url = `${base}/p/${encodeURIComponent(id)}/${encodeURIComponent(name || 'video.mkv')}`;
-                el = document.createElement('movi-player');
+                el = document.createElement(TAG);
                 const set = (k, v) => el.setAttribute(k, v === true ? '' : String(v));
                 set('controls', true); set('theme', 'dark'); set('themecolor', ACCENT);
-                set('wasmurl', `${MOVI}/movi.wasm`); set('crossorigin', 'anonymous');
+                set('wasmurl', `${BASE}/core.wasm`); set('crossorigin', 'anonymous');
                 set('preload', 'auto'); set('buffersize', 48);
                 set('resume', true); set('resumekey', id);
                 set('persist', 'volume speed audiolang subtitlelang ambient');
-                set('title', String(name || '').replace(/\.[a-z0-9]{2,4}$/i, '')); set('showtitle', true);
                 set('fastseek', true); set('doubletap', true); set('playsinline', true); set('fallback', 'native');
+                if (info && Array.isArray(info.chapters) && info.chapters.length) { // the chapter list from our own reader: shown even when the file keeps it at the very end
+                    info.chapters.forEach((c) => chapters.push({ t: c.t, title: c.title || '' }));
+                    set('chapters', JSON.stringify(chapters.map((c) => ({ title: c.title || 'Chapter', start: c.t }))));
+                }
                 const kids = [];
-                const mk = (tag, attrs) => { const n = document.createElement(tag); Object.keys(attrs).forEach((k) => { if (attrs[k] !== undefined && attrs[k] !== '') n.setAttribute(k, attrs[k] === true ? '' : attrs[k]); }); kids.push(n); };
+                const mkEl = (tag, attrs) => { const n = document.createElement(tag); Object.keys(attrs).forEach((k) => { if (attrs[k] !== undefined && attrs[k] !== '') n.setAttribute(k, attrs[k] === true ? '' : attrs[k]); }); kids.push(n); };
                 const extraQ = Array.isArray(tr.video) ? tr.video : [];
                 if (extraQ.length) { // quality ladder: the original file + the extra versions the owner added
-                    mk('source', { src: url, 'data-height': 2160, 'data-label': 'Original', default: true });
-                    extraQ.forEach((q) => mk('source', { src: q.url, 'data-height': (q.meta && q.meta.h) || parseInt(q.label, 10) || 720, 'data-label': q.label }));
+                    mkEl('source', { src: url, 'data-height': (info && info.h) || 2160, 'data-label': 'Original', default: true });
+                    extraQ.forEach((q) => { const m = q.meta || {}; const lab = [q.label, m.vc, m.hdr || (m.vc ? 'SDR' : ''), rate(m.br), sizeTxt(m.size)].filter(Boolean).join(' · '); mkEl('source', { src: q.url, 'data-height': m.h || parseInt(q.label, 10) || 720, 'data-label': lab }); });
                 } else set('src', url);
-                (Array.isArray(tr.audio) ? tr.audio : []).forEach((a) => mk('source', { src: a.url, kind: 'audio', type: 'audio/mp4', srclang: a.lang || '', label: a.label }));
-                (Array.isArray(tr.subs) ? tr.subs : []).forEach((s) => mk('track', { kind: 'subtitles', src: s.url, srclang: s.lang || '', label: s.label }));
+                (Array.isArray(tr.audio) ? tr.audio : []).forEach((a) => mkEl('source', { src: a.url, kind: 'audio', type: 'audio/mp4', srclang: a.lang || '', label: a.label }));
+                (Array.isArray(tr.subs) ? tr.subs : []).forEach((s) => mkEl('track', { kind: 'subtitles', src: s.url, srclang: s.lang || '', label: s.label }));
                 kids.forEach((k) => el.appendChild(k));
 
-                const ready = () => { if (!dead) { setStage('ready'); clearTimeout(slow); } };
+                const ready = () => { if (dead) return; setStage('ready'); clearTimeout(slow); try { setLangs((l) => (l.length ? l : [...new Set((el.audioTracks || []).map((a) => langName(a.language)).filter(Boolean))])); } catch (e) { /* ignore */ } };
                 ['loadedmetadata', 'canplay', 'playing'].forEach((ev) => el.addEventListener(ev, ready, { once: true }));
                 el.addEventListener('errordisplay', (e) => { if (!dead) { setStage('ready'); setMsg((e.detail && e.detail.message) || ''); } });
-                host.current.appendChild(el);
+                el.addEventListener('timeupdate', onTime);
+                el.addEventListener('play', () => setPaused(false)); el.addEventListener('pause', () => setPaused(true)); el.addEventListener('ended', () => setPaused(true));
+                host.current.insertBefore(el, host.current.firstChild);
                 slow = setTimeout(() => { if (!dead) setStage((s) => (s === 'ready' ? s : 'slow')); }, 14000);
-
+                // watch the player's menus so our chips are there whenever one opens
+                const arm = () => { if (mo || !el.shadowRoot) return; mo = new MutationObserver(decorate); mo.observe(el.shadowRoot, { childList: true, subtree: true }); decorate(); };
+                arm(); el.addEventListener('loadedmetadata', arm, { once: true }); sub = setInterval(() => { if (el && el.shadowRoot) { arm(); clearInterval(sub); } }, 400);
             } catch (e) {
                 if (dead) return;
-                // the engine could not be loaded (CDN blocked / old browser): go back to the normal player by itself
-                setStage('error'); setMsg('The Pro engine could not start.');
-                setTimeout(toLite, 1500);
+                // the engine could not be loaded (files missing / old browser): go back to the normal player by itself
+                try { console.warn('[pro player] could not start:', e); sessionStorage.setItem('ms_pro_fail', '1'); } catch (x) { /* ignore */ }
+                setStage('error'); setMsg('The Pro player could not start.'); setWhy(String((e && e.message) || e || '').slice(0, 90));
+                setTimeout(toLite, 1200);
             }
         })();
-        return () => { dead = true; clearTimeout(slow); try { if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ } };
-    }, [id, name, base, vlc]);
+        return () => { dead = true; clearTimeout(slow); clearTimeout(skipTimer); clearInterval(sub); try { if (mo) mo.disconnect(); if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ } };
+    }, [id, name, base]);
+
+    // the title shows while the controls do: on any movement, while paused, and for a moment at the start
+    useEffect(() => {
+        let tm = null; const root = host.current;
+        const show = () => { setHot(true); clearTimeout(tm); tm = setTimeout(() => setHot(false), 3400); };
+        show();
+        const evs = ['mousemove', 'touchstart', 'keydown', 'pointerdown'];
+        evs.forEach((e) => root && root.addEventListener(e, show, { passive: true }));
+        return () => { clearTimeout(tm); evs.forEach((e) => root && root.removeEventListener(e, show)); };
+    }, []);
 
     const lite = () => { try { localStorage.setItem(`ms_engine_${id}`, 'lite'); const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
+    const doSkip = () => { const el = host.current && host.current.querySelector(TAG); if (el && skip) { try { el.currentTime = skip.to; } catch (e) { /* ignore */ } } setSkip(null); };
+    const line = subLine(t);
+    const showHead = stage === 'ready' && (hot || paused);
     return (
         <div className="pp" ref={host}>
             <style>{CSS}</style>
+            <div className={`pp-head ${showHead ? 'on' : ''}`}>
+                <h1>{t.title}</h1>
+                {(line.length > 0 || langs.length > 0) && <p>{line.join(' · ')}{line.length > 0 && langs.length > 0 ? ' · ' : ''}{langs.length > 0 && <b>{langs.slice(0, 6).join(', ')}</b>}</p>}
+                {(t.source || (meta && (meta.q || meta.hdr))) && <p className="src">{[t.source, meta && meta.q, meta && meta.hdr].filter(Boolean).join(' · ')}</p>}
+            </div>
+            {skip && (
+                <button type="button" className="pp-skip" onClick={doSkip} aria-label={skip.label} data-to={skip.to}>
+                    <span>{skip.label}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 5l7 7-7 7M13 5l7 7-7 7" /></svg></span>
+                    <i />
+                </button>
+            )}
             <div className={`pp-load ${stage === 'ready' ? 'out' : ''}`} role="status" aria-live="polite">
                 <div className="pp-orb"><i /><i /><i /><b /></div>
                 <div className="pp-t">
                     {stage === 'engine' && <>Starting the Pro player<small>Loading the decoder (only the first time)</small></>}
                     {stage === 'file' && <>Reading the video<small>DDP 5.1, chapters and every audio track are detected</small></>}
                     {stage === 'slow' && <>Still working...<small>Large file or slow connection</small></>}
-                    {stage === 'error' && <>{msg}<small>Switching to the normal player</small></>}
+                    {stage === 'error' && <>{msg}<small>Switching to the normal player{why ? ` (${why})` : ''}</small></>}
                 </div>
                 {stage !== 'error' && <div className="pp-bar"><i /></div>}
                 {(stage === 'slow' || stage === 'file') && <button type="button" className="pp-btn" onClick={lite}>Use the Lite player instead</button>}

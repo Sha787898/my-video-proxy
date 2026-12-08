@@ -15,7 +15,8 @@ export default function DirectEngine(props) {
         if (mode === 'hls') { setEng('lite'); return; }
         let e = '';
         try { e = new URLSearchParams(window.location.search).get('e') || localStorage.getItem(`ms_engine_${id}`) || ''; } catch (x) { /* storage blocked */ }
-        setEng(e === 'pro' || e === 'lite' ? e : auto);
+        let failed = false; try { failed = sessionStorage.getItem('ms_pro_fail') === '1'; } catch (x) { /* ignore */ }
+        setEng(e === 'pro' || e === 'lite' ? e : (auto === 'pro' && failed ? 'lite' : auto)); // the Pro files failed once in this visit: go straight to the normal player
     }, [id, mode, auto]);
     if (!eng) return <div style={{ position: 'fixed', inset: 0, background: '#000' }} />;
     return eng === 'pro' ? <ProPlayer {...props} /> : <DirectPlayer {...props} />;
