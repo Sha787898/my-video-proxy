@@ -69863,6 +69863,12 @@ class PsElement extends HTMLElement {
                   <div class="ps-track-menu-header ps-subtitle-track-header">
                     <span>Subtitles</span>
                     <button type="button"
+                            class="ps-subtitle-search-btn"
+                            aria-label="Search subtitles"
+                            title="Search subtitles">
+                      ${io("search")}
+                    </button>
+                    <button type="button"
                             class="ps-subtitle-browse-btn"
                             aria-label="Open transcript"
                             title="Transcript">
@@ -69875,6 +69881,7 @@ class PsElement extends HTMLElement {
                       ${io("settings")}
                     </button>
                   </div>
+                  <div class="ps-subtitle-search-row"><input type="search" class="ps-subtitle-search" placeholder="Search subtitles\u2026" aria-label="Search subtitles" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
                   <div class="ps-subtitle-track-list"></div>
                   <div class="ps-track-menu-footer ps-subtitle-track-footer"></div>
                 </div>
@@ -70451,6 +70458,28 @@ class PsElement extends HTMLElement {
     $2?.addEventListener("click", (A3) => {
       A3.stopPropagation(), this._showingSubtitleCustomize = !this._showingSubtitleCustomize, this.updateSubtitleTrackMenu();
     });
+    const msSq = A2.querySelector(".ps-subtitle-search-btn"), msSr = A2.querySelector(".ps-subtitle-search-row"), msSi = msSr?.querySelector("input"), msSl = A2.querySelector(".ps-subtitle-track-list");
+    if (msSq && msSr && msSi && msSl) {
+      let msOpen = false;
+      const msApply = () => {
+        const q = msSi.value.trim().toLowerCase(), rows = Array.from(msSl.querySelectorAll(".ps-subtitle-track-item:not(.ps-subtitle-pick-item)"));
+        msSr.classList.toggle("open", msOpen && rows.length > 0), msSq.classList.toggle("is-active", msOpen);
+        let shown = 0;
+        for (const r of rows) {
+          const hay = (r.textContent + " " + (r.dataset.subtitleLang || "")).toLowerCase(), hit = !msOpen || !q || q.split(/\s+/).every((t) => hay.includes(t));
+          r.style.display = hit ? "" : "none", hit && shown++;
+        }
+        let nm = msSl.querySelector(".ps-subtitle-nomatch");
+        msOpen && q && rows.length && !shown ? nm || (nm = document.createElement("div"), nm.className = "ps-subtitle-nomatch", nm.textContent = "No subtitle found", msSl.appendChild(nm)) : nm && nm.remove();
+      };
+      msSq.addEventListener("click", (A3) => {
+        A3.stopPropagation(), msOpen = !msOpen, msOpen || (msSi.value = ""), msApply(), msOpen && msSi.focus();
+      }), msSi.addEventListener("input", msApply), msSi.addEventListener("click", (A3) => A3.stopPropagation()), msSi.addEventListener("keydown", (A3) => {
+        A3.stopPropagation(), "Escape" === A3.key && (msOpen = false, msSi.value = "", msApply());
+      }), new MutationObserver(msApply).observe(msSl, { childList: true }), z2?.addEventListener("click", () => {
+        msOpen = false, msSi.value = "", msApply();
+      });
+    }
     const AA2 = A2.querySelector(".ps-subtitle-browse-btn");
     AA2?.addEventListener("click", (A3) => {
       A3.stopPropagation();
@@ -76556,6 +76585,7 @@ class PsElement extends HTMLElement {
       }
 
       .ps-subtitle-customize-btn,
+      .ps-subtitle-search-btn,
       .ps-subtitle-browse-btn {
         all: unset;
         cursor: pointer;
@@ -76571,15 +76601,34 @@ class PsElement extends HTMLElement {
       }
 
       .ps-subtitle-customize-btn:hover,
+      .ps-subtitle-search-btn:hover,
       .ps-subtitle-browse-btn:hover {
         background: color-mix(in srgb, var(--ps-controls-color) 0.1, transparent);
         opacity: 1;
       }
 
-      .ps-subtitle-browse-btn svg {
+      .ps-subtitle-browse-btn svg,
+      .ps-subtitle-search-btn svg {
         width: 16px;
         height: 16px;
       }
+      .ps-subtitle-search-btn.is-active {
+        color: var(--ps-primary);
+        opacity: 1;
+        background: color-mix(in srgb, var(--ps-primary) 18%, transparent);
+      }
+      .ps-subtitle-search-row { display: none; padding: 0 12px 8px; flex-shrink: 0; }
+      .ps-subtitle-search-row.open { display: block; }
+      .ps-subtitle-search-row input {
+        all: unset; box-sizing: border-box; width: 100%; height: 32px; padding: 0 12px; border-radius: 8px;
+        background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12);
+        color: var(--ps-controls-color); font: 500 13px/32px system-ui, -apple-system, "Segoe UI", sans-serif;
+        letter-spacing: 0; text-transform: none; cursor: text;
+      }
+      .ps-subtitle-search-row input:focus { border-color: var(--ps-primary); background: rgba(255, 255, 255, 0.12); }
+      .ps-subtitle-search-row input::placeholder { color: rgba(255, 255, 255, 0.45); }
+      .ps-subtitle-search-row input::-webkit-search-cancel-button, .ps-subtitle-search-row input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+      .ps-subtitle-nomatch { padding: 14px 16px; font-size: 12px; opacity: 0.6; text-align: center; }
 
       .ps-subtitle-customize-btn.is-active,
       .ps-subtitle-customize-btn[aria-pressed="true"] {

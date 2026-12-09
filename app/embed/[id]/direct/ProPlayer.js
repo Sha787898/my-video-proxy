@@ -8,19 +8,35 @@ import { parseTitle, subLine } from '../../../utils/titleParse';
 // The decoder is an Apache-2.0 open-source WebAssembly player (see THIRD_PARTY_NOTICES.txt), served from /player/pro with neutral names.
 const BASE = (process.env.NEXT_PUBLIC_PRO_BASE || '/player/pro').replace(/\/+$/, '');
 const TAG = 'ps-player';
-const ENGINE_V = '49'; // bump when public/player/pro/core.js changes: browsers keep the engine for a week, this makes them fetch the new one
+const ENGINE_V = '50'; // bump when public/player/pro/core.js changes: browsers keep the engine for a week, this makes them fetch the new one
 const importModule = new Function('u', 'return import(u)'); // a plain dynamic import: the bundler must not try to bundle the engine
 const ACCENT = '#ef4444 #f87171';
 const SKIP_MS = 8000;
 
 const LANG = { hin: 'Hindi', eng: 'English', ben: 'Bangla', tam: 'Tamil', tel: 'Telugu', mal: 'Malayalam', kan: 'Kannada', mar: 'Marathi', guj: 'Gujarati', pan: 'Punjabi', urd: 'Urdu', nep: 'Nepali', ara: 'Arabic', jpn: 'Japanese', kor: 'Korean', chi: 'Chinese', zho: 'Chinese', fre: 'French', fra: 'French', ger: 'German', deu: 'German', spa: 'Spanish', por: 'Portuguese', ita: 'Italian', rus: 'Russian', tur: 'Turkish', tha: 'Thai', ind: 'Indonesian', vie: 'Vietnamese', dut: 'Dutch', nld: 'Dutch', swe: 'Swedish', pol: 'Polish', ukr: 'Ukrainian', per: 'Persian', fas: 'Persian', heb: 'Hebrew', gre: 'Greek', ell: 'Greek', cze: 'Czech', ces: 'Czech', dan: 'Danish', fin: 'Finnish', nor: 'Norwegian', hun: 'Hungarian', rum: 'Romanian', ron: 'Romanian' };
-const langName = (c) => LANG[String(c || '').toLowerCase()] || '';
+let DN = null; try { DN = new Intl.DisplayNames(['en'], { type: 'language' }); } catch (e) { /* old browser */ }
+const langName = (c) => {
+    c = String(c || '').toLowerCase();
+    if (!c || c === 'und' || c === 'zxx' || c === 'mul') return '';
+    if (LANG[c]) return LANG[c];
+    try { const n = DN && DN.of(c); if (n && n.toLowerCase() !== c) return n; } catch (e) { /* ignore */ }
+    return c.length <= 3 ? c.toUpperCase() : '';
+};
+// slow phones: fewer extras (no hover previews, smaller buffer, no ambient glow)
+const isWeak = () => {
+    try {
+        const n = navigator; const mem = n.deviceMemory || 0; const cores = n.hardwareConcurrency || 0;
+        const touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+        return (mem && mem <= 2) || (cores && cores <= 2) || (touch && ((mem && mem <= 4) || (cores && cores <= 6)));
+    } catch (e) { return false; }
+};
 const INTRO_RE = /\b(intro|opening|op\d*|title sequence|recap|previously|cold open)\b/i;
 const OUTRO_RE = /\b(outro|ending|ed\d*|end credits|credits|closing)\b/i;
 
 const CSS = `
 .pp { position:fixed; inset:0; background:#000; overflow:hidden; }
-.pp ${TAG} { position:absolute; inset:0; display:block; width:100%; height:100%; }
+/* one pixel of black above and below the picture: on a screen with 125% / 150% scaling the edge row of a picture is half-blended, and showed as a thin bright line above the shadow */
+.pp ${TAG} { position:absolute; left:0; right:0; top:1px; bottom:1px; display:block; width:100%; height:calc(100% - 2px); }
 .pp-load { position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; color:#e5e7eb; font:600 12px system-ui,sans-serif; background:radial-gradient(900px 500px at 50% 35%, rgba(239,68,68,.16), transparent 65%), #05070d; transition:opacity .45s ease, visibility .45s; }
 .pp-load.out { opacity:0; visibility:hidden; pointer-events:none; }
 .pp-orb { position:relative; width:74px; height:74px; }
@@ -36,19 +52,20 @@ const CSS = `
 .pp-btn { height:38px; padding:0 18px; border:0; border-radius:999px; background:rgba(255,255,255,.12); color:#fff; font:700 13px system-ui,sans-serif; cursor:pointer; transition:transform .18s, background .18s, box-shadow .18s; }
 .pp-btn:hover { background:rgba(239,68,68,.85); transform:translateY(-2px) scale(1.03); box-shadow:0 8px 24px rgba(239,68,68,.35); }
 /* title, like a streaming app: name, year or season / episode, languages */
-.pp-head { position:absolute; left:0; right:0; top:0; z-index:4; padding:18px 22px 46px; pointer-events:none; opacity:0; transform:translateY(-8px); transition:opacity .35s ease, transform .35s ease; background:linear-gradient(180deg, rgba(0,0,0,.78), rgba(0,0,0,.35) 60%, transparent); }
+.pp-head { position:absolute; left:0; right:0; top:-4px; z-index:4; padding:22px 22px 46px; pointer-events:none; opacity:0; transform:translateY(-8px); transition:opacity .35s ease, transform .35s ease; background:linear-gradient(180deg, rgba(0,0,0,.78), rgba(0,0,0,.35) 60%, transparent); }
 .pp-head.on { opacity:1; transform:none; }
 .pp-head h1 { margin:0; font:700 clamp(16px,1.9vw,22px)/1.2 system-ui,-apple-system,"Segoe UI",sans-serif; letter-spacing:-.01em; color:#fff; text-shadow:0 2px 14px rgba(0,0,0,.6); max-width:80%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .pp-head p { margin:4px 0 0; font:500 clamp(11px,1vw,13px)/1.35 system-ui,sans-serif; color:#cbd5e1; text-shadow:0 1px 8px rgba(0,0,0,.7); }
 .pp-head p b { color:#fdba74; font-weight:700; }
 .pp-head p.src { font-size:11px; color:#94a3b8; letter-spacing:.03em; margin-top:3px; }
 /* skip intro / credits */
-.pp-skip { position:absolute; right:22px; bottom:104px; z-index:5; display:flex; flex-direction:column; align-items:stretch; border:1px solid rgba(255,255,255,.28); border-radius:12px; background:rgba(16,18,24,.74); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); color:#fff; cursor:pointer; overflow:hidden; font:700 13px system-ui,sans-serif; letter-spacing:.01em; box-shadow:0 12px 34px rgba(0,0,0,.5); animation:ppSkipIn .45s cubic-bezier(.2,.9,.3,1.3) both; transition:transform .2s cubic-bezier(.2,.9,.3,1.4), background .2s, border-color .2s, box-shadow .2s; }
+.pp-skip { position:absolute; right:22px; bottom:104px; z-index:5; display:flex; flex-direction:column; align-items:stretch; border:1px solid rgba(255,255,255,.28); border-radius:12px; background:rgba(16,18,24,.88); color:#fff; cursor:pointer; overflow:hidden; font:700 13px system-ui,sans-serif; letter-spacing:.01em; box-shadow:0 12px 34px rgba(0,0,0,.5); animation:ppSkipIn .45s cubic-bezier(.2,.9,.3,1.3) both; transition:transform .2s cubic-bezier(.2,.9,.3,1.4), background .2s, border-color .2s, box-shadow .2s; }
 .pp-skip span { display:flex; align-items:center; gap:7px; padding:9px 14px 8px; } .pp-skip svg { width:16px; height:16px; transition:transform .25s; }
 .pp-skip i { display:block; height:3px; background:linear-gradient(90deg,#ef4444,#ff8a8f); transform-origin:left; animation:ppSkipT ${SKIP_MS}ms linear forwards; }
 .pp-skip:hover { transform:translateY(-3px) scale(1.04); background:rgba(239,68,68,.9); border-color:rgba(255,255,255,.55); box-shadow:0 18px 40px -8px rgba(239,68,68,.6); } .pp-skip:hover svg { transform:translateX(4px); } .pp-skip:active { transform:scale(.95); }
+@media (hover:hover) and (pointer:fine) { .pp-skip { background:rgba(16,18,24,.74); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); } }
 @keyframes ppSkipIn { from { opacity:0; transform:translateX(26px) scale(.92); } to { opacity:1; transform:none; } } @keyframes ppSkipT { from { transform:scaleX(1); } to { transform:scaleX(0); } }
-@media (max-width:600px) { .pp-head { padding:12px 14px 34px; } .pp-head h1 { max-width:92%; font-size:15px; } .pp-head p { font-size:11px; } .pp-skip { right:10px; bottom:84px; font-size:12px; } }
+@media (max-width:600px) { .pp-head { padding:16px 14px 34px; } .pp-head h1 { max-width:92%; font-size:15px; } .pp-head p { font-size:11px; } .pp-skip { right:10px; bottom:84px; font-size:12px; } }
 @media (prefers-reduced-motion: reduce) { .pp-orb i, .pp-orb b, .pp-bar i { animation-duration:6s; } .pp-skip { animation:none; } }
 `;
 // styles inside the player's own (shadow) page: the chips we add to its quality and audio menus
@@ -79,6 +96,7 @@ export default function ProPlayer({ id, name, base }) {
     const [msg, setMsg] = useState('');
     const [why, setWhy] = useState('');
     const [hot, setHot] = useState(true);
+    const [gone, setGone] = useState(false);
     const [paused, setPaused] = useState(true);
     const [langs, setLangs] = useState([]);
     const [meta, setMeta] = useState(null);
@@ -86,7 +104,7 @@ export default function ProPlayer({ id, name, base }) {
     const t = parseTitle(name);
 
     useEffect(() => {
-        let dead = false; let el = null; let slow = null; let mo = null; let mo2 = null; let skipTimer = null; let sub = null;
+        let dead = false; let el = null; let slow = null; let mo = null; let mo2 = null; let decTimer = null; let skipTimer = null; let sub = null;
         const chapters = []; const dismissed = new Set(); let info = null;
         const toLite = () => { try { const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
 
@@ -116,8 +134,11 @@ export default function ProPlayer({ id, name, base }) {
             }));
             // the right-click menu lives in its own layer outside the player: watch it too, once it exists
             if (portal && portal.shadowRoot && !portal.shadowRoot.querySelector('style[data-ms]')) { const st2 = document.createElement('style'); st2.setAttribute('data-ms', '1'); st2.textContent = INNER_CSS; portal.shadowRoot.appendChild(st2); }
-            if (portal && portal.shadowRoot && !mo2) { mo2 = new MutationObserver(decorate); mo2.observe(portal.shadowRoot, { childList: true, subtree: true }); }
+            if (portal && portal.shadowRoot && !mo2) { mo2 = new MutationObserver(onMut); mo2.observe(portal.shadowRoot, { childList: true, subtree: true }); }
         };
+
+        const schedule = () => { if (decTimer) return; decTimer = setTimeout(() => { decTimer = null; if (!dead) decorate(); }, 140); };
+        const onMut = (recs) => { for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1) { schedule(); return; } }; // a clock tick only swaps a text node: skip it
 
         const onTime = () => {
             if (!el || !chapters.length) return;
@@ -147,17 +168,21 @@ export default function ProPlayer({ id, name, base }) {
                 const tr = tr0 || {};
                 info = mj && mj.ok ? mj.meta : null;
                 if (dead) return;
-                if (info) { setMeta(info); if (Array.isArray(info.audios)) setLangs([...new Set(info.audios.map((a) => langName(a.lang)).filter(Boolean))]); }
+                const extraA = (Array.isArray(tr.audio) ? tr.audio : []).map((a) => langName(a.lang) || String(a.label || '').trim().slice(0, 20)).filter(Boolean);
+                if (info) setMeta(info);
+                const mainA = info && Array.isArray(info.audios) ? info.audios.map((a) => langName(a.lang)).filter(Boolean) : [];
+                if (mainA.length || extraA.length) setLangs([...new Set([...mainA, ...extraA])]);
                 setStage('file');
                 const url = `${base}/p/${encodeURIComponent(id)}/${encodeURIComponent(name || 'video.mkv')}`;
                 el = document.createElement(TAG);
                 const set = (k, v) => el.setAttribute(k, v === true ? '' : String(v));
                 set('controls', true); set('theme', 'dark'); set('themecolor', ACCENT);
                 set('wasmurl', `${BASE}/core.wasm`); set('crossorigin', 'anonymous');
-                set('preload', 'auto'); set('buffersize', 48);
+                const weak = isWeak();
+                set('preload', 'auto'); set('buffersize', weak ? 24 : 48);
                 set('resume', true); set('resumekey', id);
-                set('persist', 'volume speed audiolang subtitlelang ambient');
-                set('fastseek', true); set('thumb', true); set('doubletap', true); set('playsinline', true); set('fallback', 'native');
+                set('persist', weak ? 'volume speed audiolang subtitlelang' : 'volume speed audiolang subtitlelang ambient');
+                set('fastseek', true); if (!weak) set('thumb', true); set('doubletap', true); set('playsinline', true); set('fallback', 'native');
                 if (info && Array.isArray(info.chapters) && info.chapters.length) { // the chapter list from our own reader: shown even when the file keeps it at the very end
                     info.chapters.forEach((c) => chapters.push({ t: c.t, title: c.title || '' }));
                     set('chapters', JSON.stringify(chapters.map((c) => ({ title: c.title || 'Chapter', start: c.t }))));
@@ -182,15 +207,15 @@ export default function ProPlayer({ id, name, base }) {
                 });
                 kids.forEach((k) => el.appendChild(k));
 
-                const ready = () => { if (dead) return; setStage('ready'); clearTimeout(slow); try { setLangs((l) => (l.length ? l : [...new Set((el.audioTracks || []).map((a) => langName(a.language)).filter(Boolean))])); } catch (e) { /* ignore */ } };
+                const ready = () => { if (dead) return; setStage('ready'); clearTimeout(slow); try { setLangs((l) => [...new Set([...l, ...(el.audioTracks || []).map((a) => langName(a.language)).filter(Boolean)])]); } catch (e) { /* ignore */ } };
                 ['loadedmetadata', 'canplay', 'playing'].forEach((ev) => el.addEventListener(ev, ready, { once: true }));
                 el.addEventListener('errordisplay', (e) => { if (!dead) { setStage('ready'); setMsg((e.detail && e.detail.message) || ''); } });
-                el.addEventListener('timeupdate', onTime); el.addEventListener('contextmenu', () => setTimeout(decorate, 150));
+                el.addEventListener('timeupdate', onTime); el.addEventListener('contextmenu', () => setTimeout(schedule, 120));
                 el.addEventListener('play', () => setPaused(false)); el.addEventListener('pause', () => setPaused(true)); el.addEventListener('ended', () => setPaused(true));
                 host.current.insertBefore(el, host.current.firstChild);
                 slow = setTimeout(() => { if (!dead) setStage((s) => (s === 'ready' ? s : 'slow')); }, 14000);
                 // watch the player's menus so our chips are there whenever one opens
-                const arm = () => { if (mo || !el.shadowRoot) return; mo = new MutationObserver(decorate); mo.observe(el.shadowRoot, { childList: true, subtree: true }); decorate(); };
+                const arm = () => { if (mo || !el.shadowRoot) return; mo = new MutationObserver(onMut); mo.observe(el.shadowRoot, { childList: true, subtree: true }); decorate(); };
                 arm(); el.addEventListener('loadedmetadata', arm, { once: true }); sub = setInterval(() => { if (el && el.shadowRoot) { arm(); clearInterval(sub); } }, 400);
             } catch (e) {
                 if (dead) return;
@@ -200,8 +225,10 @@ export default function ProPlayer({ id, name, base }) {
                 setTimeout(toLite, 1200);
             }
         })();
-        return () => { dead = true; clearTimeout(slow); clearTimeout(skipTimer); clearInterval(sub); try { if (mo) mo.disconnect(); if (mo2) mo2.disconnect(); if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ } };
+        return () => { dead = true; clearTimeout(slow); clearTimeout(skipTimer); clearTimeout(decTimer); clearInterval(sub); try { if (mo) mo.disconnect(); if (mo2) mo2.disconnect(); if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ } };
     }, [id, name, base]);
+
+    useEffect(() => { if (stage !== 'ready') return undefined; const tm = setTimeout(() => setGone(true), 800); return () => clearTimeout(tm); }, [stage]);
 
     // the title shows while the controls do: on any movement, while paused, and for a moment at the start
     useEffect(() => {
@@ -222,7 +249,7 @@ export default function ProPlayer({ id, name, base }) {
             <style>{CSS}</style>
             <div className={`pp-head ${showHead ? 'on' : ''}`}>
                 <h1>{t.title}</h1>
-                {(line.length > 0 || langs.length > 0) && <p>{line.join(' · ')}{line.length > 0 && langs.length > 0 ? ' · ' : ''}{langs.length > 0 && <b>{langs.slice(0, 6).join(', ')}</b>}</p>}
+                {(line.length > 0 || langs.length > 0) && <p>{line.join(' · ')}{line.length > 0 && langs.length > 0 ? ' · ' : ''}{langs.length > 0 && <b>{langs.slice(0, 12).join(', ')}{langs.length > 12 ? ` +${langs.length - 12}` : ''}</b>}</p>}
                 {(t.source || (meta && (meta.q || meta.hdr)) || hdrFromName(name)) && <p className="src">{[t.source, meta && meta.q, hdrOf(meta, name)].filter(Boolean).join(' · ')}</p>}
             </div>
             {skip && (
@@ -231,7 +258,7 @@ export default function ProPlayer({ id, name, base }) {
                     <i />
                 </button>
             )}
-            <div className={`pp-load ${stage === 'ready' ? 'out' : ''}`} role="status" aria-live="polite">
+            {!gone && <div className={`pp-load ${stage === 'ready' ? 'out' : ''}`} role="status" aria-live="polite">
                 <div className="pp-orb"><i /><i /><i /><b /></div>
                 <div className="pp-t">
                     {stage === 'engine' && <>Starting the Pro player<small>Loading the decoder (only the first time)</small></>}
@@ -241,7 +268,7 @@ export default function ProPlayer({ id, name, base }) {
                 </div>
                 {stage !== 'error' && <div className="pp-bar"><i /></div>}
                 {(stage === 'slow' || stage === 'file') && <button type="button" className="pp-btn" onClick={lite}>Use the Lite player instead</button>}
-            </div>
+            </div>}
         </div>
     );
 }
