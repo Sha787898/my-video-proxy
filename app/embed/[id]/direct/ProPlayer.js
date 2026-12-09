@@ -8,8 +8,9 @@ import { parseTitle, subLine } from '../../../utils/titleParse';
 // The decoder is an Apache-2.0 open-source WebAssembly player (see THIRD_PARTY_NOTICES.txt), served from /player/pro with neutral names.
 const BASE = (process.env.NEXT_PUBLIC_PRO_BASE || '/player/pro').replace(/\/+$/, '');
 const TAG = 'ps-player';
+const ENGINE_V = '49'; // bump when public/player/pro/core.js changes: browsers keep the engine for a week, this makes them fetch the new one
 const importModule = new Function('u', 'return import(u)'); // a plain dynamic import: the bundler must not try to bundle the engine
-const ACCENT = '#ef4444 #ff8a8f';
+const ACCENT = '#ef4444 #f87171';
 const SKIP_MS = 8000;
 
 const LANG = { hin: 'Hindi', eng: 'English', ben: 'Bangla', tam: 'Tamil', tel: 'Telugu', mal: 'Malayalam', kan: 'Kannada', mar: 'Marathi', guj: 'Gujarati', pan: 'Punjabi', urd: 'Urdu', nep: 'Nepali', ara: 'Arabic', jpn: 'Japanese', kor: 'Korean', chi: 'Chinese', zho: 'Chinese', fre: 'French', fra: 'French', ger: 'German', deu: 'German', spa: 'Spanish', por: 'Portuguese', ita: 'Italian', rus: 'Russian', tur: 'Turkish', tha: 'Thai', ind: 'Indonesian', vie: 'Vietnamese', dut: 'Dutch', nld: 'Dutch', swe: 'Swedish', pol: 'Polish', ukr: 'Ukrainian', per: 'Persian', fas: 'Persian', heb: 'Hebrew', gre: 'Greek', ell: 'Greek', cze: 'Czech', ces: 'Czech', dan: 'Danish', fin: 'Finnish', nor: 'Norwegian', hun: 'Hungarian', rum: 'Romanian', ron: 'Romanian' };
@@ -20,7 +21,7 @@ const OUTRO_RE = /\b(outro|ending|ed\d*|end credits|credits|closing)\b/i;
 const CSS = `
 .pp { position:fixed; inset:0; background:#000; overflow:hidden; }
 .pp ${TAG} { position:absolute; inset:0; display:block; width:100%; height:100%; }
-.pp-load { position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; color:#e5e7eb; font:600 13px system-ui,sans-serif; background:radial-gradient(900px 500px at 50% 35%, rgba(239,68,68,.16), transparent 65%), #05070d; transition:opacity .45s ease, visibility .45s; }
+.pp-load { position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; color:#e5e7eb; font:600 12px system-ui,sans-serif; background:radial-gradient(900px 500px at 50% 35%, rgba(239,68,68,.16), transparent 65%), #05070d; transition:opacity .45s ease, visibility .45s; }
 .pp-load.out { opacity:0; visibility:hidden; pointer-events:none; }
 .pp-orb { position:relative; width:74px; height:74px; }
 .pp-orb i { position:absolute; inset:0; border-radius:50%; border:2px solid transparent; border-top-color:#ef4444; border-right-color:rgba(239,68,68,.35); animation:ppSpin 1.1s linear infinite; }
@@ -29,30 +30,46 @@ const CSS = `
 .pp-orb b { position:absolute; left:50%; top:50%; width:10px; height:10px; margin:-5px 0 0 -5px; border-radius:50%; background:#ef4444; box-shadow:0 0 22px 6px rgba(239,68,68,.65); animation:ppPulse 1.4s ease-in-out infinite; }
 @keyframes ppSpin { to { transform:rotateZ(360deg); } }
 @keyframes ppPulse { 50% { transform:scale(1.5); opacity:.7; } }
-.pp-t { text-align:center; line-height:1.5; } .pp-t small { display:block; color:#94a3b8; font-weight:500; font-size:12px; }
+.pp-t { text-align:center; line-height:1.5; } .pp-t small { display:block; color:#94a3b8; font-weight:500; font-size:11px; }
 .pp-bar { width:180px; height:3px; border-radius:3px; background:rgba(255,255,255,.1); overflow:hidden; } .pp-bar i { display:block; width:40%; height:100%; border-radius:3px; background:linear-gradient(90deg,transparent,#ef4444,#ff8a8f,transparent); animation:ppBar 1.3s ease-in-out infinite; }
 @keyframes ppBar { from { transform:translateX(-120%); } to { transform:translateX(320%); } }
 .pp-btn { height:38px; padding:0 18px; border:0; border-radius:999px; background:rgba(255,255,255,.12); color:#fff; font:700 13px system-ui,sans-serif; cursor:pointer; transition:transform .18s, background .18s, box-shadow .18s; }
 .pp-btn:hover { background:rgba(239,68,68,.85); transform:translateY(-2px) scale(1.03); box-shadow:0 8px 24px rgba(239,68,68,.35); }
 /* title, like a streaming app: name, year or season / episode, languages */
-.pp-head { position:absolute; left:0; right:0; top:0; z-index:4; padding:22px 26px 54px; pointer-events:none; opacity:0; transform:translateY(-8px); transition:opacity .35s ease, transform .35s ease; background:linear-gradient(180deg, rgba(0,0,0,.78), rgba(0,0,0,.35) 60%, transparent); }
+.pp-head { position:absolute; left:0; right:0; top:0; z-index:4; padding:18px 22px 46px; pointer-events:none; opacity:0; transform:translateY(-8px); transition:opacity .35s ease, transform .35s ease; background:linear-gradient(180deg, rgba(0,0,0,.78), rgba(0,0,0,.35) 60%, transparent); }
 .pp-head.on { opacity:1; transform:none; }
-.pp-head h1 { margin:0; font:800 clamp(22px,3.4vw,38px)/1.1 system-ui,-apple-system,"Segoe UI",sans-serif; letter-spacing:-.02em; color:#fff; text-shadow:0 2px 14px rgba(0,0,0,.6); max-width:80%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.pp-head p { margin:8px 0 0; font:600 clamp(13px,1.5vw,17px)/1.3 system-ui,sans-serif; color:#cbd5e1; text-shadow:0 1px 8px rgba(0,0,0,.7); }
+.pp-head h1 { margin:0; font:700 clamp(16px,1.9vw,22px)/1.2 system-ui,-apple-system,"Segoe UI",sans-serif; letter-spacing:-.01em; color:#fff; text-shadow:0 2px 14px rgba(0,0,0,.6); max-width:80%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pp-head p { margin:4px 0 0; font:500 clamp(11px,1vw,13px)/1.35 system-ui,sans-serif; color:#cbd5e1; text-shadow:0 1px 8px rgba(0,0,0,.7); }
 .pp-head p b { color:#fdba74; font-weight:700; }
-.pp-head p.src { font-size:12px; color:#94a3b8; letter-spacing:.04em; margin-top:6px; }
+.pp-head p.src { font-size:11px; color:#94a3b8; letter-spacing:.03em; margin-top:3px; }
 /* skip intro / credits */
-.pp-skip { position:absolute; right:22px; bottom:104px; z-index:5; display:flex; flex-direction:column; align-items:stretch; border:1px solid rgba(255,255,255,.28); border-radius:12px; background:rgba(16,18,24,.74); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); color:#fff; cursor:pointer; overflow:hidden; font:800 14px system-ui,sans-serif; letter-spacing:.01em; box-shadow:0 12px 34px rgba(0,0,0,.5); animation:ppSkipIn .45s cubic-bezier(.2,.9,.3,1.3) both; transition:transform .2s cubic-bezier(.2,.9,.3,1.4), background .2s, border-color .2s, box-shadow .2s; }
-.pp-skip span { display:flex; align-items:center; gap:8px; padding:11px 16px 10px; } .pp-skip svg { width:18px; height:18px; transition:transform .25s; }
+.pp-skip { position:absolute; right:22px; bottom:104px; z-index:5; display:flex; flex-direction:column; align-items:stretch; border:1px solid rgba(255,255,255,.28); border-radius:12px; background:rgba(16,18,24,.74); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); color:#fff; cursor:pointer; overflow:hidden; font:700 13px system-ui,sans-serif; letter-spacing:.01em; box-shadow:0 12px 34px rgba(0,0,0,.5); animation:ppSkipIn .45s cubic-bezier(.2,.9,.3,1.3) both; transition:transform .2s cubic-bezier(.2,.9,.3,1.4), background .2s, border-color .2s, box-shadow .2s; }
+.pp-skip span { display:flex; align-items:center; gap:7px; padding:9px 14px 8px; } .pp-skip svg { width:16px; height:16px; transition:transform .25s; }
 .pp-skip i { display:block; height:3px; background:linear-gradient(90deg,#ef4444,#ff8a8f); transform-origin:left; animation:ppSkipT ${SKIP_MS}ms linear forwards; }
 .pp-skip:hover { transform:translateY(-3px) scale(1.04); background:rgba(239,68,68,.9); border-color:rgba(255,255,255,.55); box-shadow:0 18px 40px -8px rgba(239,68,68,.6); } .pp-skip:hover svg { transform:translateX(4px); } .pp-skip:active { transform:scale(.95); }
 @keyframes ppSkipIn { from { opacity:0; transform:translateX(26px) scale(.92); } to { opacity:1; transform:none; } } @keyframes ppSkipT { from { transform:scaleX(1); } to { transform:scaleX(0); } }
-@media (max-width:600px) { .pp-head { padding:14px 16px 40px; } .pp-head h1 { max-width:92%; } .pp-skip { right:12px; bottom:92px; font-size:13px; } }
+@media (max-width:600px) { .pp-head { padding:12px 14px 34px; } .pp-head h1 { max-width:92%; font-size:15px; } .pp-head p { font-size:11px; } .pp-skip { right:10px; bottom:84px; font-size:12px; } }
 @media (prefers-reduced-motion: reduce) { .pp-orb i, .pp-orb b, .pp-bar i { animation-duration:6s; } .pp-skip { animation:none; } }
 `;
 // styles inside the player's own (shadow) page: the chips we add to its quality and audio menus
-const INNER_CSS = `.ms-chip{margin-left:8px;padding:2px 7px;border-radius:6px;font:700 10px system-ui,sans-serif;letter-spacing:.03em;background:rgba(255,255,255,.1);color:#cbd5e1;white-space:nowrap;display:inline-block;vertical-align:middle}.ms-chip.hdr{background:rgba(251,191,36,.2);color:#fcd34d}.ms-chip.cd{background:rgba(56,189,248,.16);color:#7dd3fc}`;
+const INNER_CSS = `.ms-chip{margin-left:8px;padding:2px 7px;border-radius:6px;font:600 9.5px system-ui,sans-serif;letter-spacing:.02em;background:rgba(255,255,255,.1);color:#cbd5e1;white-space:nowrap;display:inline-block;vertical-align:middle}.ms-chip.hdr{background:rgba(251,191,36,.2);color:#fcd34d}.ms-chip.dv{background:rgba(236,72,153,.2);color:#f9a8d4}.ms-chip.cd{background:rgba(248,113,113,.16);color:#fca5a5}.ps-context-menu-submenu,.ps-context-menu-submenu-audio,.ps-context-menu-submenu-subtitle,.ps-context-menu-submenu-audiodevice{max-height:min(64vh,440px)!important}.ps-context-menu-submenu,.ps-context-menu-submenu-audio,.ps-context-menu-submenu-subtitle,.ps-context-menu-submenu-audiodevice,.ps-audio-track-menu,.ps-subtitle-track-menu,.ps-quality-menu,.ps-speed-menu{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.38) transparent}.ps-context-menu-submenu::-webkit-scrollbar,.ps-context-menu-submenu-audio::-webkit-scrollbar,.ps-context-menu-submenu-subtitle::-webkit-scrollbar,.ps-context-menu-submenu-audiodevice::-webkit-scrollbar,.ps-audio-track-menu::-webkit-scrollbar,.ps-subtitle-track-menu::-webkit-scrollbar,.ps-quality-menu::-webkit-scrollbar,.ps-speed-menu::-webkit-scrollbar{width:8px}.ps-context-menu-submenu::-webkit-scrollbar-thumb,.ps-context-menu-submenu-audio::-webkit-scrollbar-thumb,.ps-context-menu-submenu-subtitle::-webkit-scrollbar-thumb,.ps-context-menu-submenu-audiodevice::-webkit-scrollbar-thumb,.ps-audio-track-menu::-webkit-scrollbar-thumb,.ps-subtitle-track-menu::-webkit-scrollbar-thumb,.ps-quality-menu::-webkit-scrollbar-thumb,.ps-speed-menu::-webkit-scrollbar-thumb{background:rgba(255,255,255,.32)!important;border:2px solid transparent;background-clip:padding-box;border-radius:8px}.ps-context-menu-submenu::-webkit-scrollbar-thumb:hover,.ps-context-menu-submenu-audio::-webkit-scrollbar-thumb:hover,.ps-context-menu-submenu-subtitle::-webkit-scrollbar-thumb:hover,.ps-audio-track-menu::-webkit-scrollbar-thumb:hover,.ps-subtitle-track-menu::-webkit-scrollbar-thumb:hover{background:rgba(248,113,113,.8)!important;background-clip:padding-box}`;
 
+// what the picture is: HDR10 / HLG / Dolby Vision. The file facts decide; the file name fills in what a header cannot say
+const hdrFromName = (n) => {
+    n = String(n || '');
+    if (/(^|[^a-z0-9])(dv|dovi|dolby[ ._-]?vision)([^a-z0-9]|$)/i.test(n)) return /hdr10\+|hdr10plus|hdr10|(^|[^a-z0-9])hdr([^a-z0-9]|$)/i.test(n) ? 'DV HDR10' : 'Dolby Vision';
+    if (/hdr10\+|hdr10plus/i.test(n)) return 'HDR10+';
+    if (/hdr10/i.test(n)) return 'HDR10';
+    if (/(^|[^a-z0-9])hlg([^a-z0-9]|$)/i.test(n)) return 'HLG';
+    if (/(^|[^a-z0-9])hdr([^a-z0-9]|$)/i.test(n)) return 'HDR';
+    return '';
+};
+const hdrOf = (info, name) => {
+    const a = (info && info.hdr) || ''; const b = hdrFromName(name);
+    if (/^(DV|Dolby)/i.test(b) && !/^(DV|Dolby)/i.test(a)) return a && a !== 'HDR' ? `DV ${a}` : b;
+    if (b === 'HDR10+' && (!a || a === 'HDR10' || a === 'HDR')) return b;
+    return a || b;
+};
 const rate = (br) => (br ? `${(br / 1e6).toFixed(br >= 1e7 ? 0 : 1)} Mbps` : '');
 const sizeTxt = (b) => (!b ? '' : b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.round(b / 1048576)} MB`);
 
@@ -69,7 +86,7 @@ export default function ProPlayer({ id, name, base }) {
     const t = parseTitle(name);
 
     useEffect(() => {
-        let dead = false; let el = null; let slow = null; let mo = null; let skipTimer = null; let sub = null;
+        let dead = false; let el = null; let slow = null; let mo = null; let mo2 = null; let skipTimer = null; let sub = null;
         const chapters = []; const dismissed = new Set(); let info = null;
         const toLite = () => { try { const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
 
@@ -78,6 +95,7 @@ export default function ProPlayer({ id, name, base }) {
             const sr = el && el.shadowRoot; if (!sr) return;
             if (!sr.querySelector('style[data-ms]')) { const st = document.createElement('style'); st.setAttribute('data-ms', '1'); st.textContent = INNER_CSS; sr.appendChild(st); }
             const mk = (txt, cls) => { const s = document.createElement('span'); s.className = `ms-chip ${cls || ''}`; s.textContent = txt; return s; };
+            const hdrTxt = hdrOf(info, name);
             if (info) sr.querySelectorAll('.ps-quality-item').forEach((row) => {
                 if (row.querySelector('.ms-chip')) return;
                 const lab = row.querySelector('.ps-quality-label');
@@ -86,15 +104,19 @@ export default function ProPlayer({ id, name, base }) {
                 const orig = /^original/i.test(txt);
                 const parts = [];
                 if (info.vc) parts.push(mk(info.vc, 'cd'));
-                parts.push(info.hdr ? mk(info.hdr, 'hdr') : mk('SDR'));
+                if (hdrTxt) parts.push(mk(hdrTxt, /^(DV|Dolby)/i.test(hdrTxt) ? 'dv' : 'hdr')); else if (info.vc) parts.push(mk('SDR'));
                 if (orig && info.br) parts.push(mk(rate(info.br)));
                 if (orig && info.size) parts.push(mk(sizeTxt(info.size)));
                 const wrap = row.querySelector('.ps-quality-label-wrap') || row;
                 parts.forEach((x) => wrap.appendChild(x));
             });
-            sr.querySelectorAll('.ps-audio-track-item *').forEach((n) => { // Dolby names people know
+            const portal = document.querySelector('[data-ps-menu-portal]');
+            [sr, portal && portal.shadowRoot].forEach((root) => root && root.querySelectorAll('.ps-audio-track-item *, .ps-context-menu-item *').forEach((n) => { // Dolby names people know
                 if (n.children.length === 0 && /\b(EAC3|AC3)\b/.test(n.textContent)) n.textContent = n.textContent.replace(/\bEAC3\b/, 'DD+').replace(/\bAC3\b/, 'DD');
-            });
+            }));
+            // the right-click menu lives in its own layer outside the player: watch it too, once it exists
+            if (portal && portal.shadowRoot && !portal.shadowRoot.querySelector('style[data-ms]')) { const st2 = document.createElement('style'); st2.setAttribute('data-ms', '1'); st2.textContent = INNER_CSS; portal.shadowRoot.appendChild(st2); }
+            if (portal && portal.shadowRoot && !mo2) { mo2 = new MutationObserver(decorate); mo2.observe(portal.shadowRoot, { childList: true, subtree: true }); }
         };
 
         const onTime = () => {
@@ -119,7 +141,7 @@ export default function ProPlayer({ id, name, base }) {
             try {
                 const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
                 const metaP = get(`${base}/meta/${encodeURIComponent(id)}`); const tracksP = get(`${base}/tracks/${encodeURIComponent(id)}`);
-                await importModule(`${BASE}/core.js`);
+                await importModule(`${BASE}/core.js?v=${ENGINE_V}`);
                 await customElements.whenDefined(TAG);
                 const [mj, tr0] = await Promise.all([metaP, tracksP]);
                 const tr = tr0 || {};
@@ -135,7 +157,7 @@ export default function ProPlayer({ id, name, base }) {
                 set('preload', 'auto'); set('buffersize', 48);
                 set('resume', true); set('resumekey', id);
                 set('persist', 'volume speed audiolang subtitlelang ambient');
-                set('fastseek', true); set('doubletap', true); set('playsinline', true); set('fallback', 'native');
+                set('fastseek', true); set('thumb', true); set('doubletap', true); set('playsinline', true); set('fallback', 'native');
                 if (info && Array.isArray(info.chapters) && info.chapters.length) { // the chapter list from our own reader: shown even when the file keeps it at the very end
                     info.chapters.forEach((c) => chapters.push({ t: c.t, title: c.title || '' }));
                     set('chapters', JSON.stringify(chapters.map((c) => ({ title: c.title || 'Chapter', start: c.t }))));
@@ -145,16 +167,25 @@ export default function ProPlayer({ id, name, base }) {
                 const extraQ = Array.isArray(tr.video) ? tr.video : [];
                 if (extraQ.length) { // quality ladder: the original file + the extra versions the owner added
                     mkEl('source', { src: url, 'data-height': (info && info.h) || 2160, 'data-label': 'Original', default: true });
-                    extraQ.forEach((q) => { const m = q.meta || {}; const lab = [q.label, m.vc, m.hdr || (m.vc ? 'SDR' : ''), rate(m.br), sizeTxt(m.size)].filter(Boolean).join(' · '); mkEl('source', { src: q.url, 'data-height': m.h || parseInt(q.label, 10) || 720, 'data-label': lab }); });
+                    extraQ.forEach((q) => { const m = q.meta || {}; const lab = [q.label, m.vc, hdrOf(m, '') || (m.vc ? 'SDR' : ''), rate(m.br), sizeTxt(m.size)].filter(Boolean).join(' · '); mkEl('source', { src: q.url, 'data-height': m.h || parseInt(q.label, 10) || 720, 'data-label': lab }); });
                 } else set('src', url);
                 (Array.isArray(tr.audio) ? tr.audio : []).forEach((a) => mkEl('source', { src: a.url, kind: 'audio', type: 'audio/mp4', srclang: a.lang || '', label: a.label }));
-                (Array.isArray(tr.subs) ? tr.subs : []).forEach((s) => mkEl('track', { kind: 'subtitles', src: s.url, srclang: s.lang || '', label: s.label }));
+                // the engine keys every external subtitle by its language: tracks that share one (or have none) need their own key, or only one of them stays
+                const seenL = {}; const seenN = {};
+                (Array.isArray(tr.subs) ? tr.subs : []).forEach((s, i) => {
+                    const l0 = String(s.lang || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'x';
+                    seenL[l0] = (seenL[l0] || 0) + 1;
+                    const key = seenL[l0] > 1 ? `${l0}-${seenL[l0]}` : l0; // eng, eng-2, eng-3 ...
+                    let lab = String(s.label || '').trim() || langName(s.lang) || `Subtitle ${i + 1}`;
+                    seenN[lab] = (seenN[lab] || 0) + 1; if (seenN[lab] > 1) lab = `${lab} (${seenN[lab]})`;
+                    mkEl('track', { kind: 'subtitles', src: s.url, srclang: key, label: lab });
+                });
                 kids.forEach((k) => el.appendChild(k));
 
                 const ready = () => { if (dead) return; setStage('ready'); clearTimeout(slow); try { setLangs((l) => (l.length ? l : [...new Set((el.audioTracks || []).map((a) => langName(a.language)).filter(Boolean))])); } catch (e) { /* ignore */ } };
                 ['loadedmetadata', 'canplay', 'playing'].forEach((ev) => el.addEventListener(ev, ready, { once: true }));
                 el.addEventListener('errordisplay', (e) => { if (!dead) { setStage('ready'); setMsg((e.detail && e.detail.message) || ''); } });
-                el.addEventListener('timeupdate', onTime);
+                el.addEventListener('timeupdate', onTime); el.addEventListener('contextmenu', () => setTimeout(decorate, 150));
                 el.addEventListener('play', () => setPaused(false)); el.addEventListener('pause', () => setPaused(true)); el.addEventListener('ended', () => setPaused(true));
                 host.current.insertBefore(el, host.current.firstChild);
                 slow = setTimeout(() => { if (!dead) setStage((s) => (s === 'ready' ? s : 'slow')); }, 14000);
@@ -169,7 +200,7 @@ export default function ProPlayer({ id, name, base }) {
                 setTimeout(toLite, 1200);
             }
         })();
-        return () => { dead = true; clearTimeout(slow); clearTimeout(skipTimer); clearInterval(sub); try { if (mo) mo.disconnect(); if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ } };
+        return () => { dead = true; clearTimeout(slow); clearTimeout(skipTimer); clearInterval(sub); try { if (mo) mo.disconnect(); if (mo2) mo2.disconnect(); if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ } };
     }, [id, name, base]);
 
     // the title shows while the controls do: on any movement, while paused, and for a moment at the start
@@ -192,7 +223,7 @@ export default function ProPlayer({ id, name, base }) {
             <div className={`pp-head ${showHead ? 'on' : ''}`}>
                 <h1>{t.title}</h1>
                 {(line.length > 0 || langs.length > 0) && <p>{line.join(' · ')}{line.length > 0 && langs.length > 0 ? ' · ' : ''}{langs.length > 0 && <b>{langs.slice(0, 6).join(', ')}</b>}</p>}
-                {(t.source || (meta && (meta.q || meta.hdr))) && <p className="src">{[t.source, meta && meta.q, meta && meta.hdr].filter(Boolean).join(' · ')}</p>}
+                {(t.source || (meta && (meta.q || meta.hdr)) || hdrFromName(name)) && <p className="src">{[t.source, meta && meta.q, hdrOf(meta, name)].filter(Boolean).join(' · ')}</p>}
             </div>
             {skip && (
                 <button type="button" className="pp-skip" onClick={doSkip} aria-label={skip.label} data-to={skip.to}>

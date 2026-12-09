@@ -1,4 +1,3 @@
-/*! Third-party component, Apache License 2.0. See /player/pro/NOTICE.txt */
 var A = ((A2) => (A2[A2.SILENT = 0] = "SILENT", A2[A2.ERROR = 1] = "ERROR", A2[A2.WARN = 2] = "WARN", A2[A2.INFO = 3] = "INFO", A2[A2.DEBUG = 4] = "DEBUG", A2[A2.TRACE = 5] = "TRACE", A2))(A || {});
 let I = 0;
 const g = { setLevel(A2) {
@@ -70996,10 +70995,10 @@ class PsElement extends HTMLElement {
             const A3 = this.player.getSubtitleLangs(), I3 = this.player.getSubtitleTracks(), g3 = to.subOn, C3 = to.subOff;
             if (A3.length > 0) {
               const I4 = A3.findIndex((A4) => A4.active);
-              if (-1 === I4) this.pickSubtitleLang(A3[0].lang), this.showOSD(g3, `${A3[0].label} [${A3[0].lang.toUpperCase()}] (1/${A3.length})`);
+              if (-1 === I4) this.pickSubtitleLang(A3[0].lang), this.showOSD(g3, `${A3[0].label} [${String(A3[0].lang).replace(/-\d+$/, "").replace(/^x$/, "").toUpperCase()}] (1/${A3.length})`);
               else if (I4 + 1 < A3.length) {
                 const C4 = A3[I4 + 1];
-                this.pickSubtitleLang(C4.lang), this.showOSD(g3, `${C4.label} [${C4.lang.toUpperCase()}] (${I4 + 2}/${A3.length})`);
+                this.pickSubtitleLang(C4.lang), this.showOSD(g3, `${C4.label} [${String(C4.lang).replace(/-\d+$/, "").replace(/^x$/, "").toUpperCase()}] (${I4 + 2}/${A3.length})`);
               } else this.pickSubtitleLang(null), this.showOSD(C3, "Subtitles Off");
               this.updateSubtitleTrackMenu();
             } else if (I3.length > 0) {
@@ -71375,7 +71374,7 @@ class PsElement extends HTMLElement {
         const B3 = C4.length > 0 ? ` (${C4.join(" • ")})` : "";
         return `<div class="ps-context-menu-item${I4 ? " ps-context-menu-active" : ""}" data-subtitle-track-id="${A4.id}">${g4}${B3}</div>`;
       }).join(""), C3 += w2.map((A4) => {
-        const I4 = A4.active ? " ps-context-menu-active" : "", g4 = A4.pending ? PsElement.SUBTITLE_PENDING : ` (${A4.lang.toUpperCase()})`;
+        const I4 = A4.active ? " ps-context-menu-active" : "", g4 = A4.pending ? PsElement.SUBTITLE_PENDING : String(A4.lang).replace(/-\d+$/, "").replace(/^x$/, "").toUpperCase() ? ` (${String(A4.lang).replace(/-\d+$/, "").replace(/^x$/, "").toUpperCase()})` : "";
         return `<div class="ps-context-menu-item${I4}" data-subtitle-lang="${A4.lang}">${A4.label}${g4}</div>`;
       }).join(""), M2.innerHTML = C3, this.setupSubmenuHover(c2, M2);
     } else y2 && (y2.style.display = "none"), c2 && (c2.style.display = "none"), M2 && (M2.style.display = "none");
@@ -73147,7 +73146,7 @@ class PsElement extends HTMLElement {
              data-subtitle-lang="${A3.lang}">
           ${c2}
           <span class="ps-subtitle-track-label">${A3.label}</span>
-          ${A3.pending ? PsElement.SUBTITLE_PENDING : `<span class="ps-subtitle-track-info">${A3.lang.toUpperCase()}</span>`}
+          ${A3.pending ? PsElement.SUBTITLE_PENDING : `<span class="ps-subtitle-track-info">${String(A3.lang).replace(/-\d+$/, "").replace(/^x$/, "").toUpperCase()}</span>`}
           ${G2}
         </div>
       `).join(""), this._subtitlePicker && (F2 += `
@@ -88067,7 +88066,7 @@ class PsElement extends HTMLElement {
     this._portaledSubs = Array.from(g2), A2.parentNode !== I2 && I2.appendChild(A2);
     for (const A3 of this._portaledSubs) A3.parentNode !== I2 && I2.appendChild(A3);
     const C2 = this._menuPortalHost?.style;
-    if (C2) for (const A3 of Array.from(this.style)) A3.startsWith("--movi") && C2.setProperty(A3, this.style.getPropertyValue(A3));
+    if (C2) for (const A3 of Array.from(this.style)) A3.startsWith("--ps") && C2.setProperty(A3, this.style.getPropertyValue(A3));
     this.syncMenuPortalAudioClasses();
   }
   static PORTAL_HOST_ATTRS = ["theme", "controlslist"];
