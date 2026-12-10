@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { parseTitle, subLine } from '../../../utils/titleParse';
 
 // ===== Pro engine =====
@@ -8,7 +9,7 @@ import { parseTitle, subLine } from '../../../utils/titleParse';
 // The decoder is an Apache-2.0 open-source WebAssembly player (see THIRD_PARTY_NOTICES.txt), served from /player/pro with neutral names.
 const BASE = (process.env.NEXT_PUBLIC_PRO_BASE || '/player/pro').replace(/\/+$/, '');
 const TAG = 'ps-player';
-const ENGINE_V = '50'; // bump when public/player/pro/core.js changes: browsers keep the engine for a week, this makes them fetch the new one
+const ENGINE_V = '51'; // bump when public/player/pro/core.js changes: browsers keep the engine for a week, this makes them fetch the new one
 const importModule = new Function('u', 'return import(u)'); // a plain dynamic import: the bundler must not try to bundle the engine
 const ACCENT = '#ef4444 #f87171';
 const SKIP_MS = 8000;
@@ -22,20 +23,42 @@ const langName = (c) => {
     try { const n = DN && DN.of(c); if (n && n.toLowerCase() !== c) return n; } catch (e) { /* ignore */ }
     return c.length <= 3 ? c.toUpperCase() : '';
 };
-// slow phones: fewer extras (no hover previews, smaller buffer, no ambient glow)
-const isWeak = () => {
-    try {
-        const n = navigator; const mem = n.deviceMemory || 0; const cores = n.hardwareConcurrency || 0;
-        const touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-        return (mem && mem <= 2) || (cores && cores <= 2) || (touch && ((mem && mem <= 4) || (cores && cores <= 6)));
-    } catch (e) { return false; }
-};
 const INTRO_RE = /\b(intro|opening|op\d*|title sequence|recap|previously|cold open)\b/i;
 const OUTRO_RE = /\b(outro|ending|ed\d*|end credits|credits|closing)\b/i;
+
+// the title card and the Skip button live INSIDE the player's own page (shadow root): the player is what goes full screen, anything outside it disappears
+const OVER_CSS = `
+.ms-over { position:absolute; inset:0; z-index:10; pointer-events:none; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+/* title, like a streaming app: name, year or season / episode, languages */
+.ms-head { position:absolute; left:0; right:0; top:0; padding:22px max(22px,env(safe-area-inset-right)) 46px max(22px,env(safe-area-inset-left)); opacity:0; transform:translateY(-8px); transition:opacity .35s ease, transform .35s ease; background:linear-gradient(180deg, rgba(0,0,0,.78), rgba(0,0,0,.35) 60%, transparent); }
+.ms-head.on { opacity:1; transform:none; }
+.ms-head h1 { margin:0; font-weight:700; font-size:clamp(16px,1.9vw,22px); line-height:1.2; letter-spacing:-.01em; color:#fff; text-shadow:0 2px 14px rgba(0,0,0,.6); max-width:80%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ms-head p { margin:4px 0 0; font-weight:500; font-size:clamp(11px,1vw,13px); line-height:1.35; color:#cbd5e1; text-shadow:0 1px 8px rgba(0,0,0,.7); }
+.ms-head p b { color:#fdba74; font-weight:700; }
+.ms-head p.src { font-size:11px; color:#94a3b8; letter-spacing:.03em; margin-top:3px; }
+/* skip intro / credits */
+.ms-skip { position:absolute; right:22px; bottom:104px; pointer-events:auto; display:flex; flex-direction:column; align-items:stretch; border:1px solid rgba(255,255,255,.28); border-radius:12px; background:rgba(16,18,24,.88); color:#fff; cursor:pointer; overflow:hidden; font:700 13px system-ui,sans-serif; letter-spacing:.01em; box-shadow:0 12px 34px rgba(0,0,0,.5); animation:msSkipIn .45s cubic-bezier(.2,.9,.3,1.3) both; transition:transform .2s cubic-bezier(.2,.9,.3,1.4), background .2s, border-color .2s, box-shadow .2s; }
+.ms-skip span { display:flex; align-items:center; gap:7px; padding:9px 14px 8px; } .ms-skip svg { width:16px; height:16px; transition:transform .25s; }
+.ms-skip i { display:block; height:3px; background:linear-gradient(90deg,#ef4444,#ff8a8f); transform-origin:left; animation:msSkipT ${SKIP_MS}ms linear forwards; }
+.ms-skip:hover { transform:translateY(-3px) scale(1.04); background:rgba(239,68,68,.9); border-color:rgba(255,255,255,.55); box-shadow:0 18px 40px -8px rgba(239,68,68,.6); } .ms-skip:hover svg { transform:translateX(4px); } .ms-skip:active { transform:scale(.95); }
+@media (hover:hover) and (pointer:fine) { .ms-skip { background:rgba(16,18,24,.74); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); } }
+@keyframes msSkipIn { from { opacity:0; transform:translateX(26px) scale(.92); } to { opacity:1; transform:none; } } @keyframes msSkipT { from { transform:scaleX(1); } to { transform:scaleX(0); } }
+/* phones (upright or sideways): a small, quiet title card and a small Skip button */
+@media (max-width:640px), (max-height:480px) {
+  .ms-head { padding:10px max(14px,env(safe-area-inset-right)) 22px max(14px,env(safe-area-inset-left)); background:linear-gradient(180deg, rgba(0,0,0,.7), rgba(0,0,0,.28) 62%, transparent); }
+  .ms-head h1 { font-size:14px; max-width:90%; }
+  .ms-head p, .ms-head p.src { font-size:10.5px; margin-top:2px; max-width:92%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ms-head p.src { font-size:9.5px; }
+  .ms-skip { right:max(10px,env(safe-area-inset-right)); bottom:72px; font-size:11.5px; border-radius:10px; }
+  .ms-skip span { padding:7px 11px 6px; gap:5px; } .ms-skip svg { width:14px; height:14px; }
+}
+@media (prefers-reduced-motion: reduce) { .ms-skip { animation:none; } }
+`;
 
 const CSS = `
 .pp { position:fixed; inset:0; background:#000; overflow:hidden; }
 /* one pixel of black above and below the picture: on a screen with 125% / 150% scaling the edge row of a picture is half-blended, and showed as a thin bright line above the shadow */
+.pp-edge { position:absolute; left:0; right:0; top:0; height:4px; z-index:3; pointer-events:none; opacity:0; transition:opacity .35s ease; background:rgba(0,0,0,.8); } .pp-edge.on { opacity:1; }
 .pp ${TAG} { position:absolute; left:0; right:0; top:1px; bottom:1px; display:block; width:100%; height:calc(100% - 2px); }
 .pp-load { position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; color:#e5e7eb; font:600 12px system-ui,sans-serif; background:radial-gradient(900px 500px at 50% 35%, rgba(239,68,68,.16), transparent 65%), #05070d; transition:opacity .45s ease, visibility .45s; }
 .pp-load.out { opacity:0; visibility:hidden; pointer-events:none; }
@@ -51,22 +74,7 @@ const CSS = `
 @keyframes ppBar { from { transform:translateX(-120%); } to { transform:translateX(320%); } }
 .pp-btn { height:38px; padding:0 18px; border:0; border-radius:999px; background:rgba(255,255,255,.12); color:#fff; font:700 13px system-ui,sans-serif; cursor:pointer; transition:transform .18s, background .18s, box-shadow .18s; }
 .pp-btn:hover { background:rgba(239,68,68,.85); transform:translateY(-2px) scale(1.03); box-shadow:0 8px 24px rgba(239,68,68,.35); }
-/* title, like a streaming app: name, year or season / episode, languages */
-.pp-head { position:absolute; left:0; right:0; top:-4px; z-index:4; padding:22px 22px 46px; pointer-events:none; opacity:0; transform:translateY(-8px); transition:opacity .35s ease, transform .35s ease; background:linear-gradient(180deg, rgba(0,0,0,.78), rgba(0,0,0,.35) 60%, transparent); }
-.pp-head.on { opacity:1; transform:none; }
-.pp-head h1 { margin:0; font:700 clamp(16px,1.9vw,22px)/1.2 system-ui,-apple-system,"Segoe UI",sans-serif; letter-spacing:-.01em; color:#fff; text-shadow:0 2px 14px rgba(0,0,0,.6); max-width:80%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.pp-head p { margin:4px 0 0; font:500 clamp(11px,1vw,13px)/1.35 system-ui,sans-serif; color:#cbd5e1; text-shadow:0 1px 8px rgba(0,0,0,.7); }
-.pp-head p b { color:#fdba74; font-weight:700; }
-.pp-head p.src { font-size:11px; color:#94a3b8; letter-spacing:.03em; margin-top:3px; }
-/* skip intro / credits */
-.pp-skip { position:absolute; right:22px; bottom:104px; z-index:5; display:flex; flex-direction:column; align-items:stretch; border:1px solid rgba(255,255,255,.28); border-radius:12px; background:rgba(16,18,24,.88); color:#fff; cursor:pointer; overflow:hidden; font:700 13px system-ui,sans-serif; letter-spacing:.01em; box-shadow:0 12px 34px rgba(0,0,0,.5); animation:ppSkipIn .45s cubic-bezier(.2,.9,.3,1.3) both; transition:transform .2s cubic-bezier(.2,.9,.3,1.4), background .2s, border-color .2s, box-shadow .2s; }
-.pp-skip span { display:flex; align-items:center; gap:7px; padding:9px 14px 8px; } .pp-skip svg { width:16px; height:16px; transition:transform .25s; }
-.pp-skip i { display:block; height:3px; background:linear-gradient(90deg,#ef4444,#ff8a8f); transform-origin:left; animation:ppSkipT ${SKIP_MS}ms linear forwards; }
-.pp-skip:hover { transform:translateY(-3px) scale(1.04); background:rgba(239,68,68,.9); border-color:rgba(255,255,255,.55); box-shadow:0 18px 40px -8px rgba(239,68,68,.6); } .pp-skip:hover svg { transform:translateX(4px); } .pp-skip:active { transform:scale(.95); }
-@media (hover:hover) and (pointer:fine) { .pp-skip { background:rgba(16,18,24,.74); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); } }
-@keyframes ppSkipIn { from { opacity:0; transform:translateX(26px) scale(.92); } to { opacity:1; transform:none; } } @keyframes ppSkipT { from { transform:scaleX(1); } to { transform:scaleX(0); } }
-@media (max-width:600px) { .pp-head { padding:16px 14px 34px; } .pp-head h1 { max-width:92%; font-size:15px; } .pp-head p { font-size:11px; } .pp-skip { right:10px; bottom:84px; font-size:12px; } }
-@media (prefers-reduced-motion: reduce) { .pp-orb i, .pp-orb b, .pp-bar i { animation-duration:6s; } .pp-skip { animation:none; } }
+@media (prefers-reduced-motion: reduce) { .pp-orb i, .pp-orb b, .pp-bar i { animation-duration:6s; } }
 `;
 // styles inside the player's own (shadow) page: the chips we add to its quality and audio menus
 const INNER_CSS = `.ms-chip{margin-left:8px;padding:2px 7px;border-radius:6px;font:600 9.5px system-ui,sans-serif;letter-spacing:.02em;background:rgba(255,255,255,.1);color:#cbd5e1;white-space:nowrap;display:inline-block;vertical-align:middle}.ms-chip.hdr{background:rgba(251,191,36,.2);color:#fcd34d}.ms-chip.dv{background:rgba(236,72,153,.2);color:#f9a8d4}.ms-chip.cd{background:rgba(248,113,113,.16);color:#fca5a5}.ps-context-menu-submenu,.ps-context-menu-submenu-audio,.ps-context-menu-submenu-subtitle,.ps-context-menu-submenu-audiodevice{max-height:min(64vh,440px)!important}.ps-context-menu-submenu,.ps-context-menu-submenu-audio,.ps-context-menu-submenu-subtitle,.ps-context-menu-submenu-audiodevice,.ps-audio-track-menu,.ps-subtitle-track-menu,.ps-quality-menu,.ps-speed-menu{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.38) transparent}.ps-context-menu-submenu::-webkit-scrollbar,.ps-context-menu-submenu-audio::-webkit-scrollbar,.ps-context-menu-submenu-subtitle::-webkit-scrollbar,.ps-context-menu-submenu-audiodevice::-webkit-scrollbar,.ps-audio-track-menu::-webkit-scrollbar,.ps-subtitle-track-menu::-webkit-scrollbar,.ps-quality-menu::-webkit-scrollbar,.ps-speed-menu::-webkit-scrollbar{width:8px}.ps-context-menu-submenu::-webkit-scrollbar-thumb,.ps-context-menu-submenu-audio::-webkit-scrollbar-thumb,.ps-context-menu-submenu-subtitle::-webkit-scrollbar-thumb,.ps-context-menu-submenu-audiodevice::-webkit-scrollbar-thumb,.ps-audio-track-menu::-webkit-scrollbar-thumb,.ps-subtitle-track-menu::-webkit-scrollbar-thumb,.ps-quality-menu::-webkit-scrollbar-thumb,.ps-speed-menu::-webkit-scrollbar-thumb{background:rgba(255,255,255,.32)!important;border:2px solid transparent;background-clip:padding-box;border-radius:8px}.ps-context-menu-submenu::-webkit-scrollbar-thumb:hover,.ps-context-menu-submenu-audio::-webkit-scrollbar-thumb:hover,.ps-context-menu-submenu-subtitle::-webkit-scrollbar-thumb:hover,.ps-audio-track-menu::-webkit-scrollbar-thumb:hover,.ps-subtitle-track-menu::-webkit-scrollbar-thumb:hover{background:rgba(248,113,113,.8)!important;background-clip:padding-box}`;
@@ -101,11 +109,14 @@ export default function ProPlayer({ id, name, base }) {
     const [langs, setLangs] = useState([]);
     const [meta, setMeta] = useState(null);
     const [skip, setSkip] = useState(null); // { label, to, key }
+    const [ov, setOv] = useState(null); // the layer inside the player's own page that carries the title card and the Skip button
+    const ctl = useRef({}); // lets the Skip button talk to the effect below
     const t = parseTitle(name);
 
     useEffect(() => {
-        let dead = false; let el = null; let slow = null; let mo = null; let mo2 = null; let decTimer = null; let skipTimer = null; let sub = null;
+        let dead = false; let el = null; let slow = null; let mo = null; let mo2 = null; let decTimer = null; let skipTimer = null; let sub = null; let ovEl = null;
         const chapters = []; const dismissed = new Set(); let info = null;
+        setOv(null); setSkip(null); ctl.current = { dismiss: (k) => dismissed.add(k) };
         const toLite = () => { try { const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
 
         // chips in the player's quality / audio menus: codec, SDR or HDR, Mbps, size (it reads them from our own file facts)
@@ -135,10 +146,11 @@ export default function ProPlayer({ id, name, base }) {
             // the right-click menu lives in its own layer outside the player: watch it too, once it exists
             if (portal && portal.shadowRoot && !portal.shadowRoot.querySelector('style[data-ms]')) { const st2 = document.createElement('style'); st2.setAttribute('data-ms', '1'); st2.textContent = INNER_CSS; portal.shadowRoot.appendChild(st2); }
             if (portal && portal.shadowRoot && !mo2) { mo2 = new MutationObserver(onMut); mo2.observe(portal.shadowRoot, { childList: true, subtree: true }); }
+            if (ovEl && sr.lastElementChild !== ovEl) sr.appendChild(ovEl); // our layer stays on top of the player's own layers
         };
 
         const schedule = () => { if (decTimer) return; decTimer = setTimeout(() => { decTimer = null; if (!dead) decorate(); }, 140); };
-        const onMut = (recs) => { for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1) { schedule(); return; } }; // a clock tick only swaps a text node: skip it
+        const onMut = (recs) => { for (const r of recs) { if (ovEl && ovEl.contains(r.target)) continue; for (const n of r.addedNodes) if (n.nodeType === 1) { schedule(); return; } } }; // a clock tick only swaps a text node: skip it
 
         const onTime = () => {
             if (!el || !chapters.length) return;
@@ -178,11 +190,10 @@ export default function ProPlayer({ id, name, base }) {
                 const set = (k, v) => el.setAttribute(k, v === true ? '' : String(v));
                 set('controls', true); set('theme', 'dark'); set('themecolor', ACCENT);
                 set('wasmurl', `${BASE}/core.wasm`); set('crossorigin', 'anonymous');
-                const weak = isWeak();
-                set('preload', 'auto'); set('buffersize', weak ? 24 : 48);
+                set('preload', 'auto'); set('buffersize', 48);
                 set('resume', true); set('resumekey', id);
-                set('persist', weak ? 'volume speed audiolang subtitlelang' : 'volume speed audiolang subtitlelang ambient');
-                set('fastseek', true); if (!weak) set('thumb', true); set('doubletap', true); set('playsinline', true); set('fallback', 'native');
+                set('persist', 'volume speed audiolang subtitlelang ambient');
+                set('fastseek', true); set('thumb', true); set('doubletap', true); set('playsinline', true); set('fallback', 'native');
                 if (info && Array.isArray(info.chapters) && info.chapters.length) { // the chapter list from our own reader: shown even when the file keeps it at the very end
                     info.chapters.forEach((c) => chapters.push({ t: c.t, title: c.title || '' }));
                     set('chapters', JSON.stringify(chapters.map((c) => ({ title: c.title || 'Chapter', start: c.t }))));
@@ -215,7 +226,7 @@ export default function ProPlayer({ id, name, base }) {
                 host.current.insertBefore(el, host.current.firstChild);
                 slow = setTimeout(() => { if (!dead) setStage((s) => (s === 'ready' ? s : 'slow')); }, 14000);
                 // watch the player's menus so our chips are there whenever one opens
-                const arm = () => { if (mo || !el.shadowRoot) return; mo = new MutationObserver(onMut); mo.observe(el.shadowRoot, { childList: true, subtree: true }); decorate(); };
+                const arm = () => { if (!el.shadowRoot) return; if (!ovEl) { ovEl = document.createElement('div'); ovEl.className = 'ms-over'; el.shadowRoot.appendChild(ovEl); setOv(ovEl); } if (mo) return; mo = new MutationObserver(onMut); mo.observe(el.shadowRoot, { childList: true, subtree: true }); decorate(); };
                 arm(); el.addEventListener('loadedmetadata', arm, { once: true }); sub = setInterval(() => { if (el && el.shadowRoot) { arm(); clearInterval(sub); } }, 400);
             } catch (e) {
                 if (dead) return;
@@ -241,22 +252,29 @@ export default function ProPlayer({ id, name, base }) {
     }, []);
 
     const lite = () => { try { localStorage.setItem(`ms_engine_${id}`, 'lite'); const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
-    const doSkip = () => { const el = host.current && host.current.querySelector(TAG); if (el && skip) { try { el.currentTime = skip.to; } catch (e) { /* ignore */ } } setSkip(null); };
+    const doSkip = () => { const el = host.current && host.current.querySelector(TAG); if (el && skip) { try { el.currentTime = skip.to; } catch (e) { /* ignore */ } if (ctl.current.dismiss) ctl.current.dismiss(skip.key); } setSkip(null); };
     const line = subLine(t);
     const showHead = stage === 'ready' && (hot || paused);
     return (
         <div className="pp" ref={host}>
             <style>{CSS}</style>
-            <div className={`pp-head ${showHead ? 'on' : ''}`}>
-                <h1>{t.title}</h1>
-                {(line.length > 0 || langs.length > 0) && <p>{line.join(' · ')}{line.length > 0 && langs.length > 0 ? ' · ' : ''}{langs.length > 0 && <b>{langs.slice(0, 12).join(', ')}{langs.length > 12 ? ` +${langs.length - 12}` : ''}</b>}</p>}
-                {(t.source || (meta && (meta.q || meta.hdr)) || hdrFromName(name)) && <p className="src">{[t.source, meta && meta.q, hdrOf(meta, name)].filter(Boolean).join(' · ')}</p>}
-            </div>
-            {skip && (
-                <button type="button" className="pp-skip" onClick={doSkip} aria-label={skip.label} data-to={skip.to}>
-                    <span>{skip.label}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 5l7 7-7 7M13 5l7 7-7 7" /></svg></span>
-                    <i />
-                </button>
+            <div className={`pp-edge ${showHead ? 'on' : ''}`} />
+            {ov && createPortal(
+                <>
+                    <style>{OVER_CSS}</style>
+                    <div className={`ms-head ${showHead ? 'on' : ''}`}>
+                        <h1>{t.title}</h1>
+                        {(line.length > 0 || langs.length > 0) && <p>{line.join(' \u00b7 ')}{line.length > 0 && langs.length > 0 ? ' \u00b7 ' : ''}{langs.length > 0 && <b>{langs.slice(0, 12).join(', ')}{langs.length > 12 ? ` +${langs.length - 12}` : ''}</b>}</p>}
+                        {(t.source || (meta && (meta.q || meta.hdr)) || hdrFromName(name)) && <p className="src">{[t.source, meta && meta.q, hdrOf(meta, name)].filter(Boolean).join(' \u00b7 ')}</p>}
+                    </div>
+                    {skip && (
+                        <button type="button" className="ms-skip" onClick={doSkip} aria-label={skip.label} data-to={skip.to}>
+                            <span>{skip.label}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 5l7 7-7 7M13 5l7 7-7 7" /></svg></span>
+                            <i />
+                        </button>
+                    )}
+                </>,
+                ov
             )}
             {!gone && <div className={`pp-load ${stage === 'ready' ? 'out' : ''}`} role="status" aria-live="polite">
                 <div className="pp-orb"><i /><i /><i /><b /></div>

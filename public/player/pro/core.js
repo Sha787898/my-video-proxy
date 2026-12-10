@@ -71789,7 +71789,7 @@ class PsElement extends HTMLElement {
     const A2 = this.shadowRoot?.querySelector(".ps-audio-track-list"), I2 = this.shadowRoot?.querySelector(".ps-audio-track-btn"), g2 = this.shadowRoot?.querySelector(".ps-audio-track-container");
     if (!A2 || !I2 || !g2) return;
     const C2 = this.player.getAudioLangs(), B2 = this.player.getAudioTracks(), Q2 = this.player.trackManager.getActiveAudioTrack(), E2 = this.player.isNativeAudioActive(), t2 = B2.length + C2.length, s2 = this.player.hasAudibleSource(), n2 = this.shadowRoot?.querySelector(".ps-volume-container");
-    if (n2 && (n2.style.display = s2 ? "flex" : "none"), this.updateUnmuteOverlay(), t2 <= 1) return void (g2.style.display = "none");
+    if (n2 && (n2.style.display = s2 ? "flex" : "none"), this.updateUnmuteOverlay(), t2 < 1) return void (g2.style.display = "none");
     g2.style.display = "flex", I2.style.display = "flex";
     let h2 = "";
     const D2 = PsElement.TRACK_ICON_AUDIO, w2 = PsElement.TRACK_ICON_CHECK;
