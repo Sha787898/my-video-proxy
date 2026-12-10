@@ -9,7 +9,7 @@ import { parseTitle, subLine } from '../../../utils/titleParse';
 // The decoder is an Apache-2.0 open-source WebAssembly player (see THIRD_PARTY_NOTICES.txt), served from /player/pro with neutral names.
 const BASE = (process.env.NEXT_PUBLIC_PRO_BASE || '/player/pro').replace(/\/+$/, '');
 const TAG = 'ps-player';
-const ENGINE_V = '51'; // bump when public/player/pro/core.js changes: browsers keep the engine for a week, this makes them fetch the new one
+const ENGINE_V = '52'; // bump when public/player/pro/core.js changes: browsers keep the engine for a week, this makes them fetch the new one
 const importModule = new Function('u', 'return import(u)'); // a plain dynamic import: the bundler must not try to bundle the engine
 const ACCENT = '#ef4444 #f87171';
 const SKIP_MS = 8000;
@@ -36,6 +36,9 @@ const OVER_CSS = `
 .ms-head p { margin:4px 0 0; font-weight:500; font-size:clamp(11px,1vw,13px); line-height:1.35; color:#cbd5e1; text-shadow:0 1px 8px rgba(0,0,0,.7); }
 .ms-head p b { color:#fdba74; font-weight:700; }
 .ms-head p.src { font-size:11px; color:#94a3b8; letter-spacing:.03em; margin-top:3px; }
+.ms-stuck { position:absolute; left:50%; bottom:92px; transform:translateX(-50%); pointer-events:auto; display:flex; align-items:center; gap:10px; width:max-content; max-width:92%; padding:9px 10px 9px 14px; border-radius:12px; background:rgba(16,18,24,.94); border:1px solid rgba(255,255,255,.2); color:#e2e8f0; font:600 12px/1.3 system-ui,sans-serif; box-shadow:0 12px 34px rgba(0,0,0,.5); }
+.ms-stuck button { flex:none; border:0; border-radius:8px; padding:7px 11px; background:#ef4444; color:#fff; font:700 12px system-ui,sans-serif; cursor:pointer; }
+.ms-stuck button:hover { background:#f87171; }
 /* skip intro / credits */
 .ms-skip { position:absolute; right:22px; bottom:104px; pointer-events:auto; display:flex; flex-direction:column; align-items:stretch; border:1px solid rgba(255,255,255,.28); border-radius:12px; background:rgba(16,18,24,.88); color:#fff; cursor:pointer; overflow:hidden; font:700 13px system-ui,sans-serif; letter-spacing:.01em; box-shadow:0 12px 34px rgba(0,0,0,.5); animation:msSkipIn .45s cubic-bezier(.2,.9,.3,1.3) both; transition:transform .2s cubic-bezier(.2,.9,.3,1.4), background .2s, border-color .2s, box-shadow .2s; }
 .ms-skip span { display:flex; align-items:center; gap:7px; padding:9px 14px 8px; } .ms-skip svg { width:16px; height:16px; transition:transform .25s; }
@@ -106,6 +109,8 @@ export default function ProPlayer({ id, name, base }) {
     const [hot, setHot] = useState(true);
     const [gone, setGone] = useState(false);
     const [paused, setPaused] = useState(true);
+    const [stuck, setStuck] = useState(false); // playing was asked for, but the picture has not moved for a while
+    const [bar, setBar] = useState(null); // is the player's control bar showing? (null = not known yet)
     const [langs, setLangs] = useState([]);
     const [meta, setMeta] = useState(null);
     const [skip, setSkip] = useState(null); // { label, to, key }
@@ -114,9 +119,9 @@ export default function ProPlayer({ id, name, base }) {
     const t = parseTitle(name);
 
     useEffect(() => {
-        let dead = false; let el = null; let slow = null; let mo = null; let mo2 = null; let decTimer = null; let skipTimer = null; let sub = null; let ovEl = null;
+        let dead = false; let el = null; let slow = null; let mo = null; let mo2 = null; let decTimer = null; let skipTimer = null; let sub = null; let ovEl = null; let moC = null; let ccEl = null; let stuckTimer = null;
         const chapters = []; const dismissed = new Set(); let info = null;
-        setOv(null); setSkip(null); ctl.current = { dismiss: (k) => dismissed.add(k) };
+        setOv(null); setSkip(null); setBar(null); setStuck(false); ctl.current = { dismiss: (k) => dismissed.add(k) };
         const toLite = () => { try { const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
 
         // chips in the player's quality / audio menus: codec, SDR or HDR, Mbps, size (it reads them from our own file facts)
@@ -147,6 +152,15 @@ export default function ProPlayer({ id, name, base }) {
             if (portal && portal.shadowRoot && !portal.shadowRoot.querySelector('style[data-ms]')) { const st2 = document.createElement('style'); st2.setAttribute('data-ms', '1'); st2.textContent = INNER_CSS; portal.shadowRoot.appendChild(st2); }
             if (portal && portal.shadowRoot && !mo2) { mo2 = new MutationObserver(onMut); mo2.observe(portal.shadowRoot, { childList: true, subtree: true }); }
             if (ovEl && sr.lastElementChild !== ovEl) sr.appendChild(ovEl); // our layer stays on top of the player's own layers
+            watchBar();
+        };
+        // the title card follows the player's own control bar: it shows and hides at the very same moment
+        const watchBar = () => {
+            const c = el && el.shadowRoot && el.shadowRoot.querySelector('.ps-controls-container');
+            if (!c || c === ccEl) return;
+            ccEl = c; if (moC) moC.disconnect();
+            const sync = () => setBar(c.classList.contains('ps-controls-visible') && !c.classList.contains('ps-controls-hidden'));
+            sync(); moC = new MutationObserver(sync); moC.observe(c, { attributes: true, attributeFilter: ['class'] });
         };
 
         const schedule = () => { if (decTimer) return; decTimer = setTimeout(() => { decTimer = null; if (!dead) decorate(); }, 140); };
@@ -222,6 +236,12 @@ export default function ProPlayer({ id, name, base }) {
                 ['loadedmetadata', 'canplay', 'playing'].forEach((ev) => el.addEventListener(ev, ready, { once: true }));
                 el.addEventListener('errordisplay', (e) => { if (!dead) { setStage('ready'); setMsg((e.detail && e.detail.message) || ''); } });
                 el.addEventListener('timeupdate', onTime); el.addEventListener('contextmenu', () => setTimeout(schedule, 120));
+                let lastT = -1; let same = 0;
+                stuckTimer = setInterval(() => { // heavy files on a slow phone can stall for good: say so, and offer the normal player
+                    if (!el || el.paused || el.ended) { same = 0; setStuck(false); return; }
+                    const t = el.currentTime;
+                    if (t !== lastT) { lastT = t; same = 0; setStuck(false); } else if (++same >= 10) setStuck(true);
+                }, 1000);
                 el.addEventListener('play', () => setPaused(false)); el.addEventListener('pause', () => setPaused(true)); el.addEventListener('ended', () => setPaused(true));
                 host.current.insertBefore(el, host.current.firstChild);
                 slow = setTimeout(() => { if (!dead) setStage((s) => (s === 'ready' ? s : 'slow')); }, 14000);
@@ -236,12 +256,12 @@ export default function ProPlayer({ id, name, base }) {
                 setTimeout(toLite, 1200);
             }
         })();
-        return () => { dead = true; clearTimeout(slow); clearTimeout(skipTimer); clearTimeout(decTimer); clearInterval(sub); try { if (mo) mo.disconnect(); if (mo2) mo2.disconnect(); if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ } };
+        return () => { dead = true; clearTimeout(slow); clearTimeout(skipTimer); clearTimeout(decTimer); clearInterval(sub); clearInterval(stuckTimer); try { if (mo) mo.disconnect(); if (mo2) mo2.disconnect(); if (moC) moC.disconnect(); if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ } };
     }, [id, name, base]);
 
     useEffect(() => { if (stage !== 'ready') return undefined; const tm = setTimeout(() => setGone(true), 800); return () => clearTimeout(tm); }, [stage]);
 
-    // the title shows while the controls do: on any movement, while paused, and for a moment at the start
+    // fallback only (when the control bar can not be watched): the title shows on any movement, while paused, and for a moment at the start
     useEffect(() => {
         let tm = null; const root = host.current;
         const show = () => { setHot(true); clearTimeout(tm); tm = setTimeout(() => setHot(false), 3400); };
@@ -254,7 +274,7 @@ export default function ProPlayer({ id, name, base }) {
     const lite = () => { try { localStorage.setItem(`ms_engine_${id}`, 'lite'); const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
     const doSkip = () => { const el = host.current && host.current.querySelector(TAG); if (el && skip) { try { el.currentTime = skip.to; } catch (e) { /* ignore */ } if (ctl.current.dismiss) ctl.current.dismiss(skip.key); } setSkip(null); };
     const line = subLine(t);
-    const showHead = stage === 'ready' && (hot || paused);
+    const showHead = stage === 'ready' && (bar === null ? (hot || paused) : bar);
     return (
         <div className="pp" ref={host}>
             <style>{CSS}</style>
@@ -267,6 +287,12 @@ export default function ProPlayer({ id, name, base }) {
                         {(line.length > 0 || langs.length > 0) && <p>{line.join(' \u00b7 ')}{line.length > 0 && langs.length > 0 ? ' \u00b7 ' : ''}{langs.length > 0 && <b>{langs.slice(0, 12).join(', ')}{langs.length > 12 ? ` +${langs.length - 12}` : ''}</b>}</p>}
                         {(t.source || (meta && (meta.q || meta.hdr)) || hdrFromName(name)) && <p className="src">{[t.source, meta && meta.q, hdrOf(meta, name)].filter(Boolean).join(' \u00b7 ')}</p>}
                     </div>
+                    {stuck && (
+                        <div className="ms-stuck" role="status">
+                            <span>Not playing yet. This file is heavy for this device.</span>
+                            <button type="button" onClick={lite}>Normal player</button>
+                        </div>
+                    )}
                     {skip && (
                         <button type="button" className="ms-skip" onClick={doSkip} aria-label={skip.label} data-to={skip.to}>
                             <span>{skip.label}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 5l7 7-7 7M13 5l7 7-7 7" /></svg></span>
