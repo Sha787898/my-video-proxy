@@ -9,7 +9,7 @@ import { parseTitle, subLine } from '../../../utils/titleParse';
 // The decoder is an Apache-2.0 open-source WebAssembly player (see THIRD_PARTY_NOTICES.txt), served from /player/pro with neutral names.
 const BASE = (process.env.NEXT_PUBLIC_PRO_BASE || '/player/pro').replace(/\/+$/, '');
 const TAG = 'ps-player';
-const ENGINE_V = '52'; // bump when public/player/pro/core.js changes: browsers keep the engine for a week, this makes them fetch the new one
+const ENGINE_V = '53'; // bump when public/player/pro/core.js changes: browsers keep the engine for a week, this makes them fetch the new one
 const importModule = new Function('u', 'return import(u)'); // a plain dynamic import: the bundler must not try to bundle the engine
 const ACCENT = '#ef4444 #f87171';
 const SKIP_MS = 8000;
@@ -207,7 +207,10 @@ export default function ProPlayer({ id, name, base }) {
                 set('preload', 'auto'); set('buffersize', 48);
                 set('resume', true); set('resumekey', id);
                 set('persist', 'volume speed audiolang subtitlelang ambient');
-                set('fastseek', true); set('thumb', true); set('doubletap', true); set('playsinline', true); set('fallback', 'native');
+                set('fastseek', true); set('thumb', true); set('doubletap', true); set('playsinline', true);
+                // when the phone's hardware refuses a codec the player decodes it itself (software), at once and without a prompt: audio tracks, subtitles and chapters all stay.
+                // (no `fallback=native`: that handed the file to the plain <video> first, which has none of them)
+                set('sw', 'auto');
                 if (info && Array.isArray(info.chapters) && info.chapters.length) { // the chapter list from our own reader: shown even when the file keeps it at the very end
                     info.chapters.forEach((c) => chapters.push({ t: c.t, title: c.title || '' }));
                     set('chapters', JSON.stringify(chapters.map((c) => ({ title: c.title || 'Chapter', start: c.t }))));

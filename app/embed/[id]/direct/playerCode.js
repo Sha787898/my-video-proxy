@@ -117,14 +117,14 @@ export const DIRECT_CSS = String.raw`.dp { position:absolute; inset:0; backgroun
 }
 @media (max-width:360px) { .dp-b { width:33px; } .dp-q { padding:0 6px; margin:0 3px 0 0; } .dp-time { font-size:10.5px; padding:0 2px; } }
 /* play button + flash icon */
-.dp-big { width:88px; height:88px; margin:-44px 0 0 -44px; background:radial-gradient(circle at 30% 22%,rgba(255,255,255,.3),rgba(255,255,255,.06) 58%),rgba(10,12,20,.5); border:1.5px solid rgba(255,255,255,.4); box-shadow:0 12px 44px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.35); transition:transform .18s ease; animation:dpPulse 2.4s ease-out infinite; cursor:pointer; }
-.dp-big:hover { transform:scale(1.08); } .dp-big:active { transform:scale(.94); }
-.dp-big svg { width:38px; height:38px; margin-left:4px; filter:drop-shadow(0 2px 6px rgba(0,0,0,.5)); }
-@keyframes dpPulse { 0% { box-shadow:0 12px 44px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.35),0 0 0 0 rgba(var(--accent-rgb,239,68,68),.5); } 75%,100% { box-shadow:0 12px 44px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.35),0 0 0 28px rgba(var(--accent-rgb,239,68,68),0); } }
-.dp-pf { position:absolute; left:50%; top:50%; width:78px; height:78px; margin:-39px 0 0 -39px; border-radius:50%; background:rgba(10,12,20,.55); backdrop-filter:blur(6px); display:flex; align-items:center; justify-content:center; opacity:0; pointer-events:none; z-index:4; }
-.dp-pf svg { width:34px; height:34px; color:#fff; }
-.dp-pf.go { animation:dpPf .6s ease-out; }
-@keyframes dpPf { 0% { opacity:.95; transform:scale(.72); } 100% { opacity:0; transform:scale(1.4); } }
+.dp-big { width:60px; height:60px; margin:-30px 0 0 -30px; background:none; border:0; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none; border-radius:50%; transition:transform .18s ease; animation:dpBigIn .32s cubic-bezier(.2,.9,.3,1.3) both; cursor:pointer; }
+.dp-big:hover svg { transform:scale(1.14); } .dp-big:active svg { transform:scale(.88); }
+.dp-big svg { width:34px; height:34px; margin-left:3px; transition:transform .18s cubic-bezier(.2,.9,.3,1.4); filter:drop-shadow(0 1px 3px rgba(0,0,0,.85)) drop-shadow(0 3px 14px rgba(0,0,0,.55)); }
+@keyframes dpBigIn { from { opacity:0; transform:scale(.55); } to { opacity:1; transform:scale(1); } }
+.dp-pf { position:absolute; left:50%; top:50%; width:60px; height:60px; margin:-30px 0 0 -30px; background:none; display:flex; align-items:center; justify-content:center; opacity:0; pointer-events:none; z-index:4; }
+.dp-pf svg { width:34px; height:34px; color:#fff; filter:drop-shadow(0 1px 3px rgba(0,0,0,.85)) drop-shadow(0 3px 14px rgba(0,0,0,.55)); }
+.dp-pf.go { animation:dpPf .55s ease-out; }
+@keyframes dpPf { 0% { opacity:1; transform:scale(.7); } 35% { opacity:1; transform:scale(1.08); } 100% { opacity:0; transform:scale(1.35); } }
 /* subtitle style (size, colour, background, edge, font, position) */
 .dp-sub { bottom:calc(5% + var(--pos,0px) + env(safe-area-inset-bottom)); }
 .dp.ui .dp-sub, .dp.paused .dp-sub { bottom:calc(112px + var(--pos,0px) + env(safe-area-inset-bottom)); }
@@ -224,14 +224,16 @@ export const DIRECT_JS = String.raw`(function () {
   function saPlay() { if (!dub || !sa) return; var p = sa.play(); if (p && p.catch) p.catch(function () { say('Tap play once more to start the dub audio', 2600); }); }
   function saFollow(hard) {
     if (!dub || !sa) return;
-    sa.playbackRate = v.playbackRate;
+    if (sa.playbackRate !== v.playbackRate) sa.playbackRate = v.playbackRate;
+    if (dx && sa === dx.el) { dxFollow(hard); return; }
     if (hard || Math.abs(sa.currentTime - v.currentTime) > 0.35) { try { sa.currentTime = v.currentTime; } catch (e) {} }
   }
   function pickAudio(i, quiet) {
+    if (dx) { dxStop(); sa = null; }
     if (i < 0 || !side.audio[i]) {
       if (sa) { try { sa.pause(); } catch (e) {} sa.removeAttribute('src'); try { sa.load(); } catch (e) {} }
       if (dub) { dub = false; v.muted = uMute; }
-      saIdx = -1; store('ms_pa', ''); if (!quiet) say('Audio: Original', 1500); paintVol(); return;
+      saIdx = -1; store('ms_pa', ''); if (!quiet) { store('ms_dx_' + ID, '0'); say('Audio: Original', 1500); } paintVol(); return;
     }
     if (!sa) {
       sa = new Audio(); sa.preload = 'auto'; if (v.crossOrigin === 'anonymous') sa.crossOrigin = 'anonymous';
@@ -250,8 +252,106 @@ export const DIRECT_JS = String.raw`(function () {
   v.addEventListener('seeked', function () { if (dub) { saFollow(true); if (!v.paused) saPlay(); } });
   v.addEventListener('waiting', function () { if (dub && sa) sa.pause(); });
   v.addEventListener('playing', function () { if (dub) { saFollow(true); saPlay(); } });
-  v.addEventListener('ratechange', function () { if (dub && sa) sa.playbackRate = v.playbackRate; });
+  v.addEventListener('ratechange', function () { if (dub && sa) { sa.playbackRate = v.playbackRate; if (dx && dx.ready) { dx.tries = 0; clearTimeout(dx.rt); dx.rt = setTimeout(function () { dxFollow(true); }, 700); } } }); // the engine restarts its sound when the speed changes: aim again once it has
   v.addEventListener('timeupdate', function () { if (dub && !v.paused) saFollow(false); });
+
+  // ---------- sound decoder ----------
+  // Some phones / browsers cannot decode DTS, AC3, EAC3 or TrueHD, so the picture plays without sound. The Pro engine can decode them
+  // in software: we load it only when it is needed, keep the browser's <video> for the picture (light on a weak phone) and let the
+  // engine play only the sound (audio-only element, no picture decoding), kept in step with the video.
+  var dx = null;
+  function dxBase() { return String((window.msDirect && window.msDirect.pro) || '/player/pro').replace(/\/+$/, ''); }
+  function dxOk() { return !isHls && !!curUrl && typeof WebAssembly === 'object' && !!window.customElements; }
+  function dxWarm() { // file name says DTS / TrueHD: fetch the engine in the background so it starts at once when the sound turns out to be missing
+    if (!dxOk() || dxWarm.done || !/DTS|TRUE-?HD|MLP|ATMOS/i.test((window.msDirect && window.msDirect.name) || '')) return;
+    dxWarm.done = true;
+    try { var b = dxBase(), q = '?v=' + ((window.msDirect && window.msDirect.pv) || '1'); fetch(b + '/core.js' + q, { credentials: 'omit' }).catch(function () {}); fetch(b + '/core.wasm', { credentials: 'omit' }).catch(function () {}); } catch (e) {}
+  }
+  function dxName(t, n) { // a track the engine calls "Track 2" gets its language name when the file says one
+    var l = String(t.language || '').toLowerCase(), nm = '';
+    if (t.label && !/^Track \d+$/i.test(t.label)) nm = t.label;
+    else if (l && l !== 'und') { try { nm = new Intl.DisplayNames([navigator.language || 'en'], { type: 'language' }).of(l) || ''; } catch (e) {} }
+    return nm && nm.toLowerCase() !== l ? nm : 'Track ' + (n + 1);
+  }
+  function dxStop() {
+    if (!dx) return;
+    var d = dx; dx = null; clearInterval(d.poll);
+    if (d.el) { try { d.el.pause(); } catch (e) {} try { d.el.removeAttribute('src'); } catch (e) {} try { d.el.remove(); } catch (e) {} }
+  }
+  function dxFail(why, silent) {
+    var wasOn = dx && dx.ready; dxStop(); sa = null;
+    if (dub) { dub = false; v.muted = uMute; saIdx = -1; paintVol(); }
+    store('ms_dx_' + ID, '0');
+    if (!silent) say(wasOn ? 'The sound decoder stopped' : 'The sound decoder could not start', 3200);
+    if (!silent) dxNote(); drawMenu();
+  }
+  function dxNote() {
+    note.innerHTML = '<b>No sound?</b> This phone or browser cannot play this file\'s audio format (AC3 / EAC3 / DTS / TrueHD), so only the picture plays. ' +
+      'Open the <b>⋯</b> menu and choose <b>Pro engine</b>, or <b>Open in VLC</b>. The <b>HLS</b> server (if listed) or another server will have sound.' +
+      '<div class="row"><button class="pri" data-n="next">Try another server</button><button data-n="dx">Retry sound decoder</button><button data-n="close">Keep watching</button></div>';
+    note.classList.add('show');
+  }
+  function dxStart(auto) {
+    if (dx || !dxOk()) { if (!dxOk()) say('The sound decoder is not available here', 2600); return; }
+    var url = curUrl, d = dx = { el: null, ready: false, t0: Date.now(), tries: 0, seekAt: 0, moving: false, lead: 0, target: 0, L: Math.min(6, Math.max(0.15, parseFloat(load('ms_dxl')) || 1)) };
+    note.classList.remove('show');
+    say('Starting the sound decoder...', 2400);
+    new Function('u', 'return import(u)')(dxBase() + '/core.js?v=' + ((window.msDirect && window.msDirect.pv) || '1')).then(function () {
+      return window.customElements.whenDefined('ps-player');
+    }).then(function () {
+      if (dx !== d || curUrl !== url) return;
+      var el = document.createElement('ps-player');
+      el.setAttribute('wasmurl', dxBase() + '/core.wasm'); el.setAttribute('crossorigin', 'anonymous');
+      el.setAttribute('audioonly', ''); el.setAttribute('sw', 'auto'); el.setAttribute('preload', 'auto'); el.setAttribute('playsinline', '');
+      el.setAttribute('buffersize', '24'); el.setAttribute('aria-hidden', 'true');
+      el.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+      el.addEventListener('error', function () { if (dx === d) dxFail('engine'); });
+      d.el = el; box.appendChild(el); el.setAttribute('src', url);
+      d.poll = setInterval(function () {
+        if (dx !== d) { clearInterval(d.poll); return; }
+        var dur = 0; try { dur = el.duration; } catch (e) {}
+        if (!d.ready && dur > 0) { d.ready = true; dxReady(d); }
+        else if (!d.ready && Date.now() - d.t0 > 30000) dxFail('timeout');
+      }, 300);
+    }).catch(function () { if (dx === d) dxFail('load'); });
+  }
+  function dxReady(d) {
+    var el = d.el;
+    if (!el.audioTracks || !el.audioTracks.length) { dxFail('no audio'); return; }
+    if (!dub) uMute = v.muted;
+    sa = el; dub = true; v.muted = true; saIdx = -2;
+    try { el.volume = v.volume; el.muted = uMute; el.playbackRate = v.playbackRate; } catch (e) {}
+    dxFollow(true);
+    store('ms_dx_' + ID, '1'); say('Sound decoder on', 1800); paintVol(); drawMenu();
+    clearInterval(d.poll); // from now on only watch that the decoder stays alive
+    d.poll = setInterval(function () { if (dx !== d) { clearInterval(d.poll); return; } try { if (!(el.duration > 0) && Date.now() - d.t0 > 5000) dxFail('lost'); } catch (e) { dxFail('lost'); } }, 3000);
+  }
+  // keep the sound on the picture. The engine needs about a second to start playing after a seek (it fills a sound cushion first), so a
+  // seek aims that far ahead of the picture. The delay is measured on every start and remembered, so the aim gets exact on this device.
+  function dxAim() {
+    var d = dx; if (!d || !sa) return;
+    d.seekAt = Date.now(); d.moving = false; d.lead = v.paused ? 0 : d.L * v.playbackRate; d.target = v.currentTime + d.lead; // L is in real seconds, the aim in movie seconds
+    try { sa.currentTime = d.target; } catch (e) {}
+    if (!v.paused) saPlay();
+  }
+  function dxFollow(hard) {
+    var d = dx; if (!d || !d.ready || !sa || v.paused || v.ended) return;
+    var now = Date.now(), e, vt = v.currentTime;
+    if (hard) { if (now - d.seekAt > 250) { d.tries = 0; dxAim(); } return; }
+    try { e = sa.currentTime; } catch (x) { return; }
+    if (sa.paused) { if (now - d.seekAt > 600) dxAim(); return; }
+    var diff = e - vt;
+    if (!d.moving) { // right after a seek the engine clock waits at the target until the sound really starts
+      if (e - d.target > 0.1 || now - d.seekAt > 8000) {
+        d.moving = true;
+        if (d.lead > 0 && e - d.target > 0.1) { d.L = Math.min(6, Math.max(0.15, (d.lead - diff) / v.playbackRate)); store('ms_dxl', d.L.toFixed(2)); }
+        if (Math.abs(diff) > 0.12 && d.tries++ < 3) dxAim(); else d.tries = 0; // the first start is the slowest, so it is the one most likely to need a second aim
+      }
+      return;
+    }
+    if (Math.abs(diff) > (v.playbackRate === 1 ? 0.4 : 0.8) && now - d.seekAt > 3000) dxAim(); // the engine clock is less steady away from 1x
+  }
+  box.addEventListener('click', function () { if (dx && dx.ready && sa && !v.paused && sa.paused) { dxFollow(true); saPlay(); } }, true);
 
   // extra quality versions (720p, 480p...) the owner attached: same movie, switch without losing the position
   function pickQuality(i, quiet, at) {
@@ -392,6 +492,7 @@ export const DIRECT_JS = String.raw`(function () {
     if (switching && switching.init) switching = null; // the saved quality was applied while the video was still loading: this is still the first start
     if (switching) { var sw = switching; switching = null; try { v.currentTime = Math.min(sw.t, (v.duration || sw.t) - 0.5); } catch (e) {} if (sw.play) { var pp = v.play(); if (pp && pp.catch) pp.catch(function () {}); } return; }
     maybeResume();
+    dxWarm(); if (!dx && !dub && !isHls && load('ms_dx_' + ID) === '1') dxStart(true);
     // no picture = a video codec this browser cannot decode (HEVC / AV1 / 10-bit)
     setTimeout(function () { if (!isHls && v.videoWidth === 0 && v.readyState >= 1 && v.duration) fail('This video format cannot be played by your browser'); }, 1800);
   });
@@ -418,7 +519,7 @@ export const DIRECT_JS = String.raw`(function () {
     var n = Date.now();
     if (n - lastSave > 5000 && v.currentTime > 5) { lastSave = n; store(key, v.currentTime); }
     if (stats.classList.contains('show')) paintStats();
-    if (!audioChecked && !isHls && v.currentTime > 3 && !v.paused) { audioChecked = true; checkAudio(); }
+    if (!audioChecked && !isHls && v.currentTime > 1.5 && !v.paused) { audioChecked = true; checkAudio(); }
   });
   v.addEventListener('ended', function () { try { localStorage.removeItem(key); } catch (e) {} });
 
@@ -430,11 +531,10 @@ export const DIRECT_JS = String.raw`(function () {
     else if (typeof v.mozHasAudio === 'boolean') silent = v.mozHasAudio === false;
     else if (v.audioTracks && typeof v.audioTracks.length === 'number') silent = v.audioTracks.length === 0;
     if (!silent) return;
-    note.innerHTML = '<b>No sound?</b> This file\'s audio format (AC3 / EAC3 / DTS) is not supported by this player, so only the picture plays. Open the ⋯ menu and choose <b>Pro engine</b> to hear it, or use VLC. ' +
-      'The <b>HLS</b> server (if listed) or another server will have sound.<div class="row"><button class="pri" data-n="next">Try another server</button><button data-n="close">Keep watching</button></div>';
-    note.classList.add('show');
+    if (dxOk() && !dx && load('ms_dx_' + ID) !== '0') { dxStart(true); return; }
+    dxNote();
   }
-  note.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.n === 'next') tellParent('audio'); note.classList.remove('show'); });
+  note.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.n === 'next') tellParent('audio'); note.classList.remove('show'); if (b.dataset.n === 'dx') { store('ms_dx_' + ID, ''); dxStart(false); } });
 
   function fail(msg) {
     box.classList.remove('wait'); box.classList.add('err');
@@ -601,6 +701,20 @@ export const DIRECT_JS = String.raw`(function () {
     } else if (!isHls && v.audioTracks && v.audioTracks.length > 1) {
       for (i = 0; i < v.audioTracks.length; i++) h += row('data-na', i, v.audioTracks[i].enabled, v.audioTracks[i].label || v.audioTracks[i].language || ('Track ' + (i + 1)), []);
     }
+    if (!isHls && dxOk()) {
+      var on = !!(dx && dx.ready);
+      if (h === '<h4>Audio</h4>') h = '';
+      h += '<h4>Sound decoder</h4>';
+      if (on && sa && sa.audioTracks && sa.audioTracks.length) {
+        for (i = 0; i < sa.audioTracks.length; i++) { var at = sa.audioTracks[i]; h += row('data-dxt', i, !!at.enabled, dxName(at, i), [[String(at.language || '').toUpperCase().slice(0, 3), 'hi']]); }
+        h += '<button data-dx="off"><span class="mi"><b>Turn off the sound decoder</b><i class="dp-chips"><em>back to the original sound</em></i></span></button>';
+      } else if (dx) {
+        h += '<button disabled><span class="mi"><b>Starting the sound decoder...</b></span></button>';
+      } else {
+        h += '<button data-dx="on"><span class="mi"><b>Use the sound decoder</b><i class="dp-chips"><em>for DTS, AC3, EAC3, TrueHD sound</em></i></span></button>';
+      }
+    }
+    if (dx && dx.ready) return h;
     h += '<h4>Sound</h4>' + segRow('Volume boost', 'data-boost', [['1', 'Off', Math.abs(boost - 1) < 0.01], ['1.5', '150%', Math.abs(boost - 1.5) < 0.01], ['2', '200%', Math.abs(boost - 2) < 0.01], ['3', '300%', Math.abs(boost - 3) < 0.01]]);
     h += '<button data-night="1" class="' + (night ? 'on' : '') + '"><span class="mi"><b>Night mode</b><i class="dp-chips"><em>evens out loud and quiet parts</em></i></span></button>';
     return h;
@@ -669,6 +783,9 @@ export const DIRECT_JS = String.raw`(function () {
     if (d.font) { sty.font = d.font; saveSty(); styleSub(); keep = true; }
     if (d.boost !== undefined) { setBoost(parseFloat(d.boost)); keep = true; }
     if (d.night) { setNight(!night); keep = true; }
+    if (d.dx === 'on') dxStart(false);
+    if (d.dx === 'off') pickAudio(-1);
+    if (d.dxt !== undefined && dx && dx.ready) { try { sa.audioTracks[+d.dxt].enabled = true; } catch (e) {} setTimeout(function () { try { dxFollow(true); if (!v.paused) saPlay(); } catch (e) {} drawMenu(); }, 500); keep = true; }
     if (d.sa !== undefined) pickAudio(+d.sa);
     if (d.ss !== undefined) pickSub(+d.ss);
     if (d.sd !== undefined) { subOff += parseFloat(d.sd); lastSub = -2; paintSub(); say('Subtitle delay ' + (subOff > 0 ? '+' : '') + subOff.toFixed(1) + 's', 1200); keep = true; }

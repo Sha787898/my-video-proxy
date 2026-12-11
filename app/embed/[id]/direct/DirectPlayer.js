@@ -3,6 +3,11 @@
 import { useEffect } from 'react';
 import { DIRECT_CSS, DIRECT_JS } from './playerCode';
 
+// where the Pro engine lives: the Lite player borrows its audio decoder (DTS / AC3 / TrueHD) when the browser cannot play the sound.
+// Keep PRO_V equal to ENGINE_V in ProPlayer.js (and ?v= in page.js) so both players share one cached copy of the engine.
+const PRO_BASE = (process.env.NEXT_PUBLIC_PRO_BASE || '/player/pro').replace(/\/+$/, '');
+const PRO_V = '53';
+
 // Our own player (used inside the embed page as the "Direct (Fast)" and "HLS" servers).
 //   mode 'direct' : plays the Drive file straight from the fast Worker with HTTP Range (instant seek, source link hidden)
 //   mode 'hls'    : plays the adaptive stream made by the transcode job (quality / audio / subtitle menus, seek thumbnails)
@@ -34,6 +39,7 @@ export default function DirectPlayer({ id, name, mode, base, vlc = true, info })
                 ? `${base}/hls/${encodeURIComponent(id)}/master.m3u8`
                 : `${base}/p/${encodeURIComponent(id)}/${encodeURIComponent(name || 'video.mp4')}`; // /p/ = the player's own stream: only a browser video element may read it (no download managers); /d/ stays the public download link
             window.msDirect.vlc = vlc !== false;
+            window.msDirect.pro = PRO_BASE; window.msDirect.pv = PRO_V; window.msDirect.name = name || '';
             window.msDirect.info = info || {}; // what the file name says (resolution, codec) and its size: shown in the Quality menu
             window.msDirect.load(url, tellParent, mode === 'hls' ? '' : `${base}/tracks/${encodeURIComponent(id)}`);
         })();
