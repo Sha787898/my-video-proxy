@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { parseTitle, subLine } from '../../../utils/titleParse';
+import { hdrOf, langName } from './hdr';
 
 // ===== Pro engine =====
 // Plays what a normal <video> cannot: MKV, HEVC / AV1, DDP 5.1 (E-AC3), DTS, TrueHD, embedded chapters, every audio track and subtitle.
@@ -14,15 +15,6 @@ const importModule = new Function('u', 'return import(u)'); // a plain dynamic i
 const ACCENT = '#ef4444 #f87171';
 const SKIP_MS = 8000;
 
-const LANG = { hin: 'Hindi', eng: 'English', ben: 'Bangla', tam: 'Tamil', tel: 'Telugu', mal: 'Malayalam', kan: 'Kannada', mar: 'Marathi', guj: 'Gujarati', pan: 'Punjabi', urd: 'Urdu', nep: 'Nepali', ara: 'Arabic', jpn: 'Japanese', kor: 'Korean', chi: 'Chinese', zho: 'Chinese', fre: 'French', fra: 'French', ger: 'German', deu: 'German', spa: 'Spanish', por: 'Portuguese', ita: 'Italian', rus: 'Russian', tur: 'Turkish', tha: 'Thai', ind: 'Indonesian', vie: 'Vietnamese', dut: 'Dutch', nld: 'Dutch', swe: 'Swedish', pol: 'Polish', ukr: 'Ukrainian', per: 'Persian', fas: 'Persian', heb: 'Hebrew', gre: 'Greek', ell: 'Greek', cze: 'Czech', ces: 'Czech', dan: 'Danish', fin: 'Finnish', nor: 'Norwegian', hun: 'Hungarian', rum: 'Romanian', ron: 'Romanian' };
-let DN = null; try { DN = new Intl.DisplayNames(['en'], { type: 'language' }); } catch (e) { /* old browser */ }
-const langName = (c) => {
-    c = String(c || '').toLowerCase();
-    if (!c || c === 'und' || c === 'zxx' || c === 'mul') return '';
-    if (LANG[c]) return LANG[c];
-    try { const n = DN && DN.of(c); if (n && n.toLowerCase() !== c) return n; } catch (e) { /* ignore */ }
-    return c.length <= 3 ? c.toUpperCase() : '';
-};
 const INTRO_RE = /\b(intro|opening|op\d*|title sequence|recap|previously|cold open)\b/i;
 const OUTRO_RE = /\b(outro|ending|ed\d*|end credits|credits|closing)\b/i;
 
@@ -82,22 +74,6 @@ const CSS = `
 // styles inside the player's own (shadow) page: the chips we add to its quality and audio menus
 const INNER_CSS = `.ms-chip{margin-left:8px;padding:2px 7px;border-radius:6px;font:600 9.5px system-ui,sans-serif;letter-spacing:.02em;background:rgba(255,255,255,.1);color:#cbd5e1;white-space:nowrap;display:inline-block;vertical-align:middle}.ms-chip.hdr{background:rgba(251,191,36,.2);color:#fcd34d}.ms-chip.dv{background:rgba(236,72,153,.2);color:#f9a8d4}.ms-chip.cd{background:rgba(248,113,113,.16);color:#fca5a5}.ps-context-menu-submenu,.ps-context-menu-submenu-audio,.ps-context-menu-submenu-subtitle,.ps-context-menu-submenu-audiodevice{max-height:min(64vh,440px)!important}.ps-context-menu-submenu,.ps-context-menu-submenu-audio,.ps-context-menu-submenu-subtitle,.ps-context-menu-submenu-audiodevice,.ps-audio-track-menu,.ps-subtitle-track-menu,.ps-quality-menu,.ps-speed-menu{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.38) transparent}.ps-context-menu-submenu::-webkit-scrollbar,.ps-context-menu-submenu-audio::-webkit-scrollbar,.ps-context-menu-submenu-subtitle::-webkit-scrollbar,.ps-context-menu-submenu-audiodevice::-webkit-scrollbar,.ps-audio-track-menu::-webkit-scrollbar,.ps-subtitle-track-menu::-webkit-scrollbar,.ps-quality-menu::-webkit-scrollbar,.ps-speed-menu::-webkit-scrollbar{width:8px}.ps-context-menu-submenu::-webkit-scrollbar-thumb,.ps-context-menu-submenu-audio::-webkit-scrollbar-thumb,.ps-context-menu-submenu-subtitle::-webkit-scrollbar-thumb,.ps-context-menu-submenu-audiodevice::-webkit-scrollbar-thumb,.ps-audio-track-menu::-webkit-scrollbar-thumb,.ps-subtitle-track-menu::-webkit-scrollbar-thumb,.ps-quality-menu::-webkit-scrollbar-thumb,.ps-speed-menu::-webkit-scrollbar-thumb{background:rgba(255,255,255,.32)!important;border:2px solid transparent;background-clip:padding-box;border-radius:8px}.ps-context-menu-submenu::-webkit-scrollbar-thumb:hover,.ps-context-menu-submenu-audio::-webkit-scrollbar-thumb:hover,.ps-context-menu-submenu-subtitle::-webkit-scrollbar-thumb:hover,.ps-audio-track-menu::-webkit-scrollbar-thumb:hover,.ps-subtitle-track-menu::-webkit-scrollbar-thumb:hover{background:rgba(248,113,113,.8)!important;background-clip:padding-box}`;
 
-// what the picture is: HDR10 / HLG / Dolby Vision. The file facts decide; the file name fills in what a header cannot say
-const hdrFromName = (n) => {
-    n = String(n || '');
-    if (/(^|[^a-z0-9])(dv|dovi|dolby[ ._-]?vision)([^a-z0-9]|$)/i.test(n)) return /hdr10\+|hdr10plus|hdr10|(^|[^a-z0-9])hdr([^a-z0-9]|$)/i.test(n) ? 'DV HDR10' : 'Dolby Vision';
-    if (/hdr10\+|hdr10plus/i.test(n)) return 'HDR10+';
-    if (/hdr10/i.test(n)) return 'HDR10';
-    if (/(^|[^a-z0-9])hlg([^a-z0-9]|$)/i.test(n)) return 'HLG';
-    if (/(^|[^a-z0-9])hdr([^a-z0-9]|$)/i.test(n)) return 'HDR';
-    return '';
-};
-const hdrOf = (info, name) => {
-    const a = (info && info.hdr) || ''; const b = hdrFromName(name);
-    if (/^(DV|Dolby)/i.test(b) && !/^(DV|Dolby)/i.test(a)) return a && a !== 'HDR' ? `DV ${a}` : b;
-    if (b === 'HDR10+' && (!a || a === 'HDR10' || a === 'HDR')) return b;
-    return a || b;
-};
 const rate = (br) => (br ? `${(br / 1e6).toFixed(br >= 1e7 ? 0 : 1)} Mbps` : '');
 const sizeTxt = (b) => (!b ? '' : b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${Math.round(b / 1048576)} MB`);
 
@@ -114,14 +90,15 @@ export default function ProPlayer({ id, name, base }) {
     const [langs, setLangs] = useState([]);
     const [meta, setMeta] = useState(null);
     const [skip, setSkip] = useState(null); // { label, to, key }
+    const [curQ, setCurQ] = useState(null); // the extra quality version being played (null = the original file)
     const [ov, setOv] = useState(null); // the layer inside the player's own page that carries the title card and the Skip button
     const ctl = useRef({}); // lets the Skip button talk to the effect below
     const t = parseTitle(name);
 
     useEffect(() => {
         let dead = false; let el = null; let slow = null; let mo = null; let mo2 = null; let decTimer = null; let skipTimer = null; let sub = null; let ovEl = null; let moC = null; let ccEl = null; let stuckTimer = null;
-        const chapters = []; const dismissed = new Set(); let info = null;
-        setOv(null); setSkip(null); setBar(null); setStuck(false); ctl.current = { dismiss: (k) => dismissed.add(k) };
+        const chapters = []; const dismissed = new Set(); let info = null; const quals = { byLabel: {}, list: [] };
+        setOv(null); setSkip(null); setBar(null); setStuck(false); setCurQ(null); ctl.current = { dismiss: (k) => dismissed.add(k) };
         const toLite = () => { try { const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
 
         // chips in the player's quality / audio menus: codec, SDR or HDR, Mbps, size (it reads them from our own file facts)
@@ -220,7 +197,9 @@ export default function ProPlayer({ id, name, base }) {
                 const extraQ = Array.isArray(tr.video) ? tr.video : [];
                 if (extraQ.length) { // quality ladder: the original file + the extra versions the owner added
                     mkEl('source', { src: url, 'data-height': (info && info.h) || 2160, 'data-label': 'Original', default: true });
-                    extraQ.forEach((q) => { const m = q.meta || {}; const lab = [q.label, m.vc, hdrOf(m, '') || (m.vc ? 'SDR' : ''), rate(m.br), sizeTxt(m.size)].filter(Boolean).join(' · '); mkEl('source', { src: q.url, 'data-height': m.h || parseInt(q.label, 10) || 720, 'data-label': lab }); });
+                    const labOf = {}; // engine label -> the version, to know which one is playing
+                    extraQ.forEach((q) => { const m = q.meta || {}; const lab = [q.label, m.vc, hdrOf(m, q.label) || (m.vc ? 'SDR' : ''), rate(m.br), sizeTxt(m.size)].filter(Boolean).join(' · '); labOf[lab] = q; mkEl('source', { src: q.url, 'data-height': m.h || parseInt(q.label, 10) || 720, 'data-label': lab }); });
+                    quals.byLabel = labOf; quals.list = extraQ;
                 } else set('src', url);
                 (Array.isArray(tr.audio) ? tr.audio : []).forEach((a) => mkEl('source', { src: a.url, kind: 'audio', type: 'audio/mp4', srclang: a.lang || '', label: a.label }));
                 // the engine keys every external subtitle by its language: tracks that share one (or have none) need their own key, or only one of them stays
@@ -238,7 +217,29 @@ export default function ProPlayer({ id, name, base }) {
                 const ready = () => { if (dead) return; setStage('ready'); clearTimeout(slow); try { setLangs((l) => [...new Set([...l, ...(el.audioTracks || []).map((a) => langName(a.language)).filter(Boolean)])]); } catch (e) { /* ignore */ } };
                 ['loadedmetadata', 'canplay', 'playing'].forEach((ev) => el.addEventListener(ev, ready, { once: true }));
                 el.addEventListener('errordisplay', (e) => { if (!dead) { setStage('ready'); setMsg((e.detail && e.detail.message) || ''); } });
+                el.addEventListener('qualitychange', (e) => { // the title card follows the version that plays now
+                    const d = (e && e.detail) || {}; if (dead || !quals.list.length) return;
+                    const hit = quals.byLabel[d.label] || quals.list.find((q) => q.url === d.src);
+                    setCurQ(hit || null);
+                });
                 el.addEventListener('timeupdate', onTime); el.addEventListener('contextmenu', () => setTimeout(schedule, 120));
+                // mouse wheel over the volume button = louder / quieter (like YouTube); the page does not scroll meanwhile
+                el.addEventListener('wheel', (e) => {
+                    try {
+                        const path = e.composedPath ? e.composedPath() : [];
+                        const onVol = path.some((n) => n && n.classList && (n.classList.contains('ps-volume-container') || n.classList.contains('ps-volume-btn') || n.classList.contains('ps-volume-slider-container')));
+                        if (!onVol) return;
+                        e.preventDefault(); e.stopPropagation();
+                        const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1); if (!dy) return;
+                        const step = Math.max(0.01, Math.min(0.1, Math.abs(dy) / 100 * 0.05)) * (dy < 0 ? 1 : -1);
+                        const cur = el.muted ? 0 : (Number(el.volume) || 0);
+                        const cap = cur > 1 ? (typeof el.getMaxVolume === 'function' ? el.getMaxVolume() : 2) : 1; // 100% unless already boosted
+                        const nv = Math.round(Math.max(0, Math.min(cap, cur + step)) * 100) / 100;
+                        if (nv > 0 && el.muted) el.muted = false;
+                        el.volume = nv;
+                        if (typeof el.showOSD === 'function') el.showOSD('', 'Volume ' + Math.round(nv * 100) + '%');
+                    } catch (x) { /* ignore */ }
+                }, { passive: false });
                 let lastT = -1; let same = 0;
                 stuckTimer = setInterval(() => { // heavy files on a slow phone can stall for good: say so, and offer the normal player
                     if (!el || el.paused || el.ended) { same = 0; setStuck(false); return; }
@@ -277,6 +278,9 @@ export default function ProPlayer({ id, name, base }) {
     const lite = () => { try { localStorage.setItem(`ms_engine_${id}`, 'lite'); const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
     const doSkip = () => { const el = host.current && host.current.querySelector(TAG); if (el && skip) { try { el.currentTime = skip.to; } catch (e) { /* ignore */ } if (ctl.current.dismiss) ctl.current.dismiss(skip.key); } setSkip(null); };
     const line = subLine(t);
+    // third line of the title card: source, quality and picture type of the version that plays now
+    const qm = curQ ? { ...(curQ.meta || {}), q: (curQ.meta && curQ.meta.q) || (curQ.label ? String(curQ.label).split(' ')[0] : '') } : meta;
+    const qh = curQ ? hdrOf(curQ.meta || {}, curQ.label) : hdrOf(meta, name);
     const showHead = stage === 'ready' && (bar === null ? (hot || paused) : bar);
     return (
         <div className="pp" ref={host}>
@@ -288,7 +292,7 @@ export default function ProPlayer({ id, name, base }) {
                     <div className={`ms-head ${showHead ? 'on' : ''}`}>
                         <h1>{t.title}</h1>
                         {(line.length > 0 || langs.length > 0) && <p>{line.join(' \u00b7 ')}{line.length > 0 && langs.length > 0 ? ' \u00b7 ' : ''}{langs.length > 0 && <b>{langs.slice(0, 12).join(', ')}{langs.length > 12 ? ` +${langs.length - 12}` : ''}</b>}</p>}
-                        {(t.source || (meta && (meta.q || meta.hdr)) || hdrFromName(name)) && <p className="src">{[t.source, meta && meta.q, hdrOf(meta, name)].filter(Boolean).join(' \u00b7 ')}</p>}
+                        {(t.source || (qm && (qm.q || qm.hdr)) || qh) && <p className="src">{[t.source, qm && qm.q, qh].filter(Boolean).join(' \u00b7 ')}</p>}
                     </div>
                     {stuck && (
                         <div className="ms-stuck" role="status">

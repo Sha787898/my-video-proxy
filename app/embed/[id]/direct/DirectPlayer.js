@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect } from 'react';
+import { parseTitle, subLine } from '../../../utils/titleParse';
 import { DIRECT_CSS, DIRECT_JS } from './playerCode';
+import { hdrOf, langName } from './hdr';
 
 // where the Pro engine lives: the Lite player borrows its audio decoder (DTS / AC3 / TrueHD) when the browser cannot play the sound.
 // Keep PRO_V equal to ENGINE_V in ProPlayer.js (and ?v= in page.js) so both players share one cached copy of the engine.
@@ -41,7 +43,16 @@ export default function DirectPlayer({ id, name, mode, base, vlc = true, info })
             window.msDirect.vlc = vlc !== false;
             window.msDirect.pro = PRO_BASE; window.msDirect.pv = PRO_V; window.msDirect.name = name || '';
             window.msDirect.info = info || {}; // what the file name says (resolution, codec) and its size: shown in the Quality menu
+            // the title card (same three lines as the Pro player) and the helpers it needs; quality / HDR change with the chosen version
+            const t = parseTitle(name || '');
+            window.msDirect.head = { title: t.title, line: subLine(t), source: t.source };
+            window.msDirect.hdrOf = hdrOf; window.msDirect.lang = langName;
             window.msDirect.load(url, tellParent, mode === 'hls' ? '' : `${base}/tracks/${encodeURIComponent(id)}`);
+            if (mode !== 'hls') { // what the worker read from the file itself: every audio track, subtitle, picture type (HDR / DV)
+                fetch(`${base}/meta/${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null)).then((j) => {
+                    if (!dead && j && j.ok && window.msDirect && window.msDirect.setMeta) window.msDirect.setMeta(j.meta);
+                }).catch(() => { /* the player works without it */ });
+            }
         })();
         return () => { dead = true; try { window.msDirect && window.msDirect.stop(); } catch (e) { /* ignore */ } };
     }, [id, name, mode, base, vlc, info]);
@@ -51,7 +62,7 @@ export default function DirectPlayer({ id, name, mode, base, vlc = true, info })
             <style dangerouslySetInnerHTML={{ __html: DIRECT_CSS }} />
             <div className="dp" id="directPlayer" data-id={id}>
                 <video playsInline preload="metadata" controlsList="nodownload" draggable={false}></video>
-                <div className="dp-top"></div>
+                <div className="dp-top"><div className="dp-head"></div></div>
                 <div className="dp-load"></div>
                 <button className="dp-big" aria-label="Play"></button>
                 <div className="dp-pf"></div>
@@ -60,6 +71,7 @@ export default function DirectPlayer({ id, name, mode, base, vlc = true, info })
                 <div className="dp-toast"></div>
                 <div className="dp-stats"></div>
                 <div className="dp-note"></div>
+                <button className="dp-skip" type="button"><span><b>Skip Intro</b><svg viewBox="0 0 24 24"><path d="M5 5l7 7-7 7M13 5l7 7-7 7"/></svg></span><i></i></button>
                 <div className="dp-err">
                     <p>Could not play</p>
                     <small>Switching to the next server...</small>
