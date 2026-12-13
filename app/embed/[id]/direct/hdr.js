@@ -26,3 +26,6 @@ export const langName = (c) => {
     try { const n = DN && DN.of(c); if (n && n.toLowerCase() !== c) return n; } catch (e) { /* ignore */ }
     return c.length <= 3 ? c.toUpperCase() : '';
 };
+
+// "2160p" -> "4K" (what people call it)
+export const qBadge = (q) => { const h = parseInt(q, 10) || 0; return h >= 4000 ? '8K' : h >= 2000 ? '4K' : h >= 1400 ? '2K' : ''; };

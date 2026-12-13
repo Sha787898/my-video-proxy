@@ -152,6 +152,24 @@ export const DIRECT_CSS = String.raw`.dp { position:absolute; inset:0; backgroun
 .dp-head p { margin:4px 0 0; font-weight:500; font-size:clamp(11px,1vw,13px); line-height:1.35; color:#cbd5e1; text-shadow:0 1px 8px rgba(0,0,0,.7); max-width:calc(100% - 280px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dp-head p b { color:#fdba74; font-weight:700; }
 .dp-head p.src { font-size:11px; color:#94a3b8; letter-spacing:.03em; margin-top:3px; }
+/* hover (mouse only; a phone never reacts to it) on the languages / quality line: every audio / every quality slides out */
+.dp-hit { display:block; width:fit-content; max-width:calc(100% - 280px); pointer-events:none; }
+.dp-hit > p { max-width:none; }
+.dp-hit b .l { display:none; } .dp-hit.open b .s { display:none; } .dp-hit.open b .l { display:inline; animation:dpPkC .35s cubic-bezier(.2,.9,.3,1.15) both; }
+.dp-hit.open > p { white-space:normal; overflow:visible; text-overflow:clip; } .dp-hit.open { max-width:min(680px,92%); }
+.dp.ui .dp-hit, .dp.paused .dp-hit, .dp.pk .dp-hit { pointer-events:auto; }
+@media (hover:none), (pointer:coarse) { .dp .dp-hit { pointer-events:none !important; } }
+.dp.pk .dp-top { opacity:1; }
+.dp-n { display:inline-block; margin-left:7px; padding:0 6px; border-radius:6px; font-style:normal; font-weight:700; font-size:.92em; line-height:1.5; background:rgba(255,255,255,.14); color:#fff; transition:background .2s; }
+.dp-hit:hover .dp-n, .dp-hit.open .dp-n { background:rgba(239,68,68,.85); }
+.dp-pk { display:flex; flex-wrap:wrap; gap:6px; margin:7px 0 2px; max-width:min(560px,92vw); animation:dpPk .26s cubic-bezier(.2,.8,.25,1) both; }
+.dp-pk span { display:inline-flex; align-items:baseline; gap:6px; padding:5px 10px; border-radius:10px; font:600 12px/1.2 system-ui,sans-serif; color:#e2e8f0; border:1px solid rgba(255,255,255,.18); background:linear-gradient(155deg,rgba(60,66,84,.5),rgba(14,16,24,.62)); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); box-shadow:0 8px 22px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.1); animation:dpPkC .3s cubic-bezier(.2,.9,.3,1.15) both; animation-delay:calc(var(--i,0) * 45ms); }
+.dp-pk span em { font-style:normal; font-weight:800; font-size:10px; padding:1px 5px; border-radius:5px; background:#ef4444; color:#fff; letter-spacing:.03em; align-self:center; }
+.dp-pk span small { font-size:10px; font-weight:600; color:#94a3b8; }
+.dp-pk span.cur { border-color:rgba(239,68,68,.9); background:linear-gradient(155deg,rgba(239,68,68,.38),rgba(60,10,16,.6)); color:#fff; } .dp-pk span.cur small { color:#fecaca; }
+@keyframes dpPk { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+@keyframes dpPkC { from { opacity:0; transform:translateX(-18px) scale(.96); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion:reduce) { .dp-pk, .dp-pk span { animation:none; } }
 .dp-toast { top:16px; left:auto; right:16px; transform:none; border-radius:14px; padding:8px 14px; }
 .dp-menu, .dp-ctx, .dp-note, .dp-resume, .dp-toast, .dp-stats { background:linear-gradient(155deg,rgba(52,58,76,.5),rgba(14,16,24,.64)); -webkit-backdrop-filter:blur(22px) saturate(1.7); backdrop-filter:blur(22px) saturate(1.7); border:1px solid rgba(255,255,255,.16); box-shadow:0 18px 50px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.14); }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { .dp-menu, .dp-ctx, .dp-note, .dp-resume, .dp-toast, .dp-stats { background:rgba(18,20,28,.95); } }
@@ -191,6 +209,8 @@ export const DIRECT_CSS = String.raw`.dp { position:absolute; inset:0; backgroun
   .dp-head h1 { font-size:14px; max-width:92%; }
   .dp-head p, .dp-head p.src { font-size:10.5px; margin-top:2px; max-width:92%; }
   .dp-head p.src { font-size:9.5px; }
+  .dp-hit { max-width:92%; } .dp-head .dp-hit > p, .dp-head .dp-hit > p.src { max-width:none; }
+  .dp-pk { gap:4px; margin:5px 0 1px; } .dp-pk span { padding:3px 7px; font-size:10px; border-radius:7px; gap:4px; } .dp-pk span em { font-size:8.5px; padding:0 4px; } .dp-pk span small { font-size:8.5px; }
   .dp-toast { left:50%; right:auto; transform:translateX(-50%); top:68px; max-width:86%; }
   .dp-menu, .dp-ctx, .dp-note, .dp-resume, .dp-toast, .dp-stats { -webkit-backdrop-filter:blur(16px) saturate(1.5); backdrop-filter:blur(16px) saturate(1.5); }
   .dp-ctx { width:min(268px, calc(100% - 16px)); }
@@ -206,6 +226,41 @@ export const DIRECT_CSS = String.raw`.dp { position:absolute; inset:0; backgroun
 @keyframes dpSkipIn { from { opacity:0; transform:translateX(24px) scale(.94); } to { opacity:1; transform:none; } } @keyframes dpSkipT { from { transform:scaleX(1); } to { transform:scaleX(0); } }
 .dp-ticks { position:absolute; left:0; right:0; top:0; bottom:0; pointer-events:none; }
 .dp-ticks i { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:rgba(0,0,0,.7); }
+/* ===== compact menus (v56): one line per row, small chips; phones get their own light sheet ===== */
+.dp-menu { padding:5px; border-radius:14px; max-height:56%; }
+.dp-menu h4 { padding:7px 9px 3px; font-size:9.5px; }
+.dp-menu button { padding:6px 9px; border-radius:9px; gap:8px; font-size:12.5px; }
+.dp-menu .mi { flex-direction:row; align-items:center; flex-wrap:wrap; gap:3px 8px; }
+.dp-menu .mi b { font-size:12.5px; }
+.dp-menu.rich { min-width:240px; max-width:min(340px, calc(100% - 24px)); }
+.dp-chips { gap:3px; }
+.dp-chips em { font-size:9px; padding:2px 6px; }
+.dp-chips em:nth-child(n+4) { display:none; }
+.dp-hint { margin:4px 6px 2px; padding:6px 8px; font-size:10.5px; line-height:1.35; }
+.dp-menu button.on::after { font-size:12px; }
+.dp-seg { padding:2px 4px 4px; } .dp-seg span { font-size:11.5px; } .dp-seg button { padding:4px 9px !important; font-size:11px !important; }
+.dp-prev { margin:2px 4px 5px; padding:9px 6px; }
+.dp-find { height:30px; margin:2px 3px 5px; font-size:12px; }
+/* phones and touch screens: no blur and no heavy shadows (they make weak phones stutter), solid sheets, nothing animated that does not have to be */
+@media (hover:none), (max-width:600px) {
+  .dp-menu, .dp-ctx, .dp-note, .dp-resume, .dp-toast, .dp-stats, .dp-skip, .dp-pk span { -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:0 8px 22px rgba(0,0,0,.55); }
+  .dp-menu, .dp-ctx, .dp-stats { background:rgba(16,18,26,.97); }
+  .dp-note, .dp-resume { background:rgba(22,24,32,.96); }
+  .dp-toast { background:rgba(20,22,30,.94); }
+  .dp-skip { background:rgba(18,20,28,.9); }
+  .dp-menu button { transition:none; } .dp-menu button:active { transform:none; }
+}
+@media (max-width:600px) {
+  .dp-menu { left:8px; right:8px; bottom:84px; max-height:46%; border-radius:13px; padding:3px; }
+  .dp-menu h4 { padding:6px 8px 2px; }
+  .dp-menu button { padding:6px 9px; min-height:36px; }
+  .dp-menu .mi { flex-wrap:nowrap; overflow:hidden; gap:8px; }
+  .dp-menu .mi b { flex:0 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dp-chips { flex:none; flex-wrap:nowrap; }
+  .dp-chips em:nth-child(n+3) { display:none; }
+  .dp-hint { display:none; }
+  .dp-seg { flex-wrap:wrap; } .dp-seg button { padding:5px 9px !important; }
+}
 @media (max-width:600px) { .dp-skip { right:max(10px,env(safe-area-inset-right)); bottom:calc(78px + env(safe-area-inset-bottom)); font-size:11.5px; border-radius:11px; } .dp-skip span { padding:8px 12px 7px; gap:5px; } .dp-skip svg { width:14px; height:14px; } }
 @media (prefers-reduced-motion:reduce) { .dp-skip.show, .dp-skip.show i { animation:none; } }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -339,7 +394,7 @@ export const DIRECT_JS = String.raw`(function () {
   function dxActive() { return !!(dx && dx.ready && (dxSnd || dxSubSel >= 0)); }
   function dxStop() {
     if (!dx) return;
-    var d = dx; dx = null; clearInterval(d.poll); clearTimeout(d.rt); clearInterval(d.ct);
+    var d = dx; dx = null; clearInterval(d.poll); clearTimeout(d.rt); clearTimeout(d.ht); clearInterval(d.ct);
     if (d.el) { try { d.el.pause(); } catch (e) {} try { d.el.removeAttribute('src'); } catch (e) {} try { d.el.remove(); } catch (e) {} }
   }
   function dxIdle() { if (dx && dx.ready && !dxSnd && dxSubSel < 0) dxStop(); } // nothing needs it any more: free the phone
@@ -363,7 +418,7 @@ export const DIRECT_JS = String.raw`(function () {
   function dxEnsure(cb) {
     if (!dxOk()) { say('This browser cannot start the decoder', 2600); return; }
     if (dx) { if (dx.ready) cb(dx); else dx.q.push(cb); return; }
-    var url = curUrl, d = dx = { el: null, ready: false, t0: Date.now(), q: [cb], tries: 0, seekAt: 0, moving: false, lead: 0, target: 0, L: Math.min(6, Math.max(0.15, parseFloat(load('ms_dxl')) || 1)) };
+    var url = curUrl, d = dx = { el: null, ready: false, t0: Date.now(), q: [cb], tries: 0, seekAt: 0, st: 0, hold: false, ht: 0, chkAt: 0, syncAt: 0, fix: 0, lead: 0, target: 0, G: Math.min(12, Math.max(0, parseFloat(load('ms_dxg_' + ID)) || 0)), L: Math.min(6, Math.max(0.15, parseFloat(load('ms_dxl')) || 1)) };
     note.classList.remove('show');
     new Function('u', 'return import(u)')(dxBase() + '/core.js?v=' + dxVer()).then(function () {
       return window.customElements.whenDefined('ps-player');
@@ -390,7 +445,7 @@ export const DIRECT_JS = String.raw`(function () {
     q.forEach(function (f) { if (dx === d) { try { f(d); } catch (e) {} } });
     dxIdle(); drawMenu();
   }
-  function dxApplyVol() { var d = dx; if (!d || !d.ready) return; try { d.el.muted = false; d.el.volume = (dxSnd && !uMute) ? v.volume : 0; } catch (e) {} } // silent = volume 0, not muted: a muted engine clock drifts
+  function dxApplyVol() { var d = dx; if (!d || !d.ready) return; try { d.el.muted = false; d.el.volume = (dxSnd && !uMute && !d.hold) ? v.volume : 0; } catch (e) {} } // silent = volume 0, not muted: a muted engine clock drifts
   // the decoder's sound becomes the one you hear (the browser's own is muted) ...
   function dxSoundOn() {
     if (!dx || !dx.ready) return;
@@ -408,33 +463,58 @@ export const DIRECT_JS = String.raw`(function () {
     var p; try { p = d.el.play(); } catch (e) {}
     if (p && p.catch) p.catch(function () { if (dxSnd) say('Tap play once more to start the sound', 2600); });
   }
-  // keep the sound / subtitles on the picture. The engine needs about a second to start after a seek (it fills a sound cushion first),
-  // so a seek aims that far ahead. The delay is measured on every start and remembered: the aim gets exact on this device.
+  // keep the sound / subtitles on the picture. After a seek the engine needs about a second to start, and the file lets it start at a keyframe
+  // (a few seconds before OR after the place we ask for): so the sound stays silent until it is judged. Sound ahead of the picture is held back
+  // for exactly that long (pause + play), sound behind is re-aimed a little further ahead. The delay and the keyframe spread are learned.
+  function dxSilent(on) { var d = dx; if (!d) return; d.hold = on; dxApplyVol(); }
   function dxAim() {
     var d = dx; if (!d || !d.ready) return;
-    d.seekAt = Date.now(); d.moving = false; d.lead = v.paused ? 0 : d.L * v.playbackRate; d.target = v.currentTime + d.lead; // L is in real seconds, the aim in movie seconds
+    clearTimeout(d.ht);
+    d.seekAt = Date.now(); d.st = 0; d.lead = v.paused ? 0 : d.L * v.playbackRate + d.G; d.target = v.currentTime + d.lead; // L is in real seconds, the aim in movie seconds
+    if (!v.paused) dxSilent(true);
     try { d.el.currentTime = d.target; } catch (e) {}
     dxPlay();
+  }
+  function dxJudge(d, e, vt, now) { // the engine's sound is running: is it where the picture is?
+    var rate = v.playbackRate || 1, diff = e - vt;
+    if (Math.abs(diff) <= 0.4) { d.st = 2; d.syncAt = now; d.fix = 0; dxSilent(false); return; }
+    if (diff > 0 && d.fix++ < 4) { // ahead: wait for the picture (and aim a little less far ahead next time)
+      if (diff > 0.8 && d.st === 0) { d.G = Math.max(0, d.G - (diff - 0.5) * 0.8); store('ms_dxg_' + ID, d.G.toFixed(1)); }
+      d.st = 1; try { d.el.pause(); } catch (x) {} dxSilent(true); // pause first: a pause puts the engine's volume back
+      clearTimeout(d.ht); d.chkAt = now + diff / rate * 1000 + 350;
+      d.ht = setTimeout(function () { if (dx === d) dxPlay(); }, Math.max(0, diff / rate * 1000 - 90));
+      return;
+    }
+    if (diff < 0 && d.tries++ < 2) { // behind: the file started the sound too early. Aim further ahead next time, and remember how far
+      d.G = Math.min(12, d.G - diff + 0.6); store('ms_dxg_' + ID, d.G.toFixed(1)); dxAim(); return;
+    }
+    d.st = 2; d.syncAt = now; d.fix = 0; dxSilent(false); // out of tries: a little off is better than no sound
   }
   function dxFollow(hard) {
     var d = dx; if (!d || !d.ready || v.paused || v.ended) return;
     var now = Date.now(), e, vt = v.currentTime;
-    if (hard) { if (now - d.seekAt > 250) { d.tries = 0; dxAim(); } return; }
+    if (hard) { if (now - d.seekAt > 250) { d.tries = 0; d.fix = 0; dxAim(); } return; }
     try { e = d.el.currentTime; } catch (x) { return; }
+    if (d.st === 1 && now < d.chkAt) return; // being held back: wait for the check time
     if (d.el.paused) { if (now - d.seekAt > 600) dxAim(); return; }
-    var diff = e - vt;
-    if (!d.moving) { // right after a seek the engine clock waits at the target until it really starts
-      if (e - d.target > 0.1 || now - d.seekAt > 8000) {
-        d.moving = true;
-        if (d.lead > 0 && e - d.target > 0.1) { d.L = Math.min(6, Math.max(0.15, (d.lead - diff) / v.playbackRate)); store('ms_dxl', d.L.toFixed(2)); }
-        if (Math.abs(diff) > 0.12 && d.tries++ < 3) dxAim(); else d.tries = 0; // the first start is the slowest, so it is the one most likely to need a second aim
-      }
+    if (d.st === 0) { // the engine clock waits at the target until the sound really starts, then jumps to where the file let it start
+      if (Math.abs(e - d.target) > 0.15) {
+        d.L = Math.min(6, Math.max(0.3, (now - d.seekAt) / 1000)); store('ms_dxl', d.L.toFixed(2));
+        dxJudge(d, e, vt, now);
+      } else if (now - d.seekAt > 8000) { d.st = 2; d.syncAt = now; dxSilent(false); }
       return;
     }
-    if (Math.abs(diff) > (v.playbackRate === 1 ? 0.4 : 0.8) && now - d.seekAt > 3000) dxAim(); // the engine clock is less steady away from 1x
+    if (d.st === 1) { d.chkAt = 0; dxJudge(d, e, vt, now); return; }
+    if (Math.abs(e - vt) > (v.playbackRate === 1 ? 0.45 : 0.9) && now - d.syncAt > 3000) { d.tries = 0; dxJudge(d, e, vt, now); } // the engine clock is less steady away from 1x
   }
-  v.addEventListener('play', function () { if (dxActive()) dxFollow(true); });
-  v.addEventListener('playing', function () { if (dxActive()) dxFollow(true); });
+  v.addEventListener('seeking', function () { var d = dx; if (d && d.ready) { clearTimeout(d.ht); d.st = 0; if (!v.paused || dxSnd) { try { d.el.pause(); } catch (e) {} dxSilent(true); } } }); // the old place's sound must not play on
+  function dxResume() { // play again after a pause or a stall (not a seek): the engine kept its place, so it just goes on - no restart, no silent second
+    var d = dx; if (!d || !d.ready || v.paused) return;
+    if (d.st === 2 && d.el.paused) { var e; try { e = d.el.currentTime; } catch (x) { e = -99; } if (Math.abs(e - v.currentTime) <= 0.4) { d.seekAt = Date.now(); dxPlay(); return; } }
+    dxFollow(true);
+  }
+  v.addEventListener('play', function () { if (dxActive()) dxResume(); });
+  v.addEventListener('playing', function () { if (dxActive()) dxResume(); });
   v.addEventListener('seeked', function () { if (dxActive()) { if (v.paused) { if (dxSubSel >= 0) { try { dx.el.currentTime = v.currentTime; } catch (e) {} } } else dxFollow(true); } });
   v.addEventListener('pause', function () { if (dx && dx.ready) { try { dx.el.pause(); } catch (e) {} } });
   v.addEventListener('waiting', function () { if (dx && dx.ready) { try { dx.el.pause(); } catch (e) {} } });
@@ -823,8 +903,42 @@ export const DIRECT_JS = String.raw`(function () {
     side.audio.forEach(function (a) { addL(langN(a.lang || (a.meta && a.meta.lang)) || String(a.label || '').trim().slice(0, 20)); });
     var ln = (hd.line || []).join(' · '), lg = langs.slice(0, 12).join(', ') + (langs.length > 12 ? ' +' + (langs.length - 12) : '');
     var cq = curQual(), src = [hd.source, cq.q, cq.hdr].filter(Boolean).join(' · ');
-    var key = [hd.title, ln, lg, src].join('|'); if (key === headKey) return; headKey = key;
-    headBox.innerHTML = '<h1>' + esc(hd.title) + '</h1>' + (ln || lg ? '<p>' + esc(ln) + (ln && lg ? ' · ' : '') + (lg ? '<b>' + esc(lg) + '</b>' : '') + '</p>' : '') + (src ? '<p class="src">' + esc(src) + '</p>' : '');
+    var qn = qItems().length, key = [hd.title, ln, lg, src, qn].join('|'); if (key === headKey) return; headKey = key;
+    headBox.innerHTML = '<h1>' + esc(hd.title) + '</h1>' + (ln || lg ? '<div class="dp-hit" data-pk="a"><p>' + esc(ln) + (ln && lg ? ' · ' : '') + (lg ? '<b><span class="s">' + esc(lg) + '</span><span class="l">' + esc(langs.join(', ')) + '</span></b>' : '') + '</p></div>' : '') + (src ? '<div class="dp-hit" data-pk="q"><p class="src">' + esc(src) + (qn > 1 ? '<i class="dp-n">+' + (qn - 1) + '</i>' : '') + '</p></div>' : '');
+    if (pkKind) { var g0 = headBox.querySelector('[data-pk="' + pkKind + '"]'); if (g0) pkShow(g0, true); else pkHide(); }
+  }
+  // ---- every quality / every audio, shown while the pointer rests on the title card (hover on a mouse, press-and-hold on a finger)
+  var pkKind = '', pkTm = 0, pkHold = 0;
+  function qBadge(q) { var h = parseInt(q, 10) || 0; return h >= 4000 ? '8K' : h >= 2000 ? '4K' : h >= 1400 ? '2K' : ''; }
+  function qItems() { // the original file and every extra version, best first; the one that plays now is marked
+    if (isHls || !side.video.length) return [];
+    var hf = window.msDirect && window.msDirect.hdrOf, all = [];
+    function mk(m, lab, cur, q0) {
+      m = m || {}; var q = m.q || q0 || String(lab || '').split(' ')[0], hd = hf ? hf(m, lab || '') : ''; if (!hd && m.vc) hd = 'SDR';
+      return { q: q, b: qBadge(q), tag: [m.vc, hd].filter(Boolean).join(' · '), cur: cur, h: parseInt(q, 10) || m.h || 0 };
+    }
+    all.push(mk(fm, (window.msDirect && window.msDirect.name) || '', qIdx < 0, v.videoHeight ? snapQ(v.videoWidth, v.videoHeight) + 'p' : ''));
+    side.video.forEach(function (x, i) { all.push(mk(x.meta, x.label, qIdx === i)); });
+    return all.sort(function (a, b) { return b.h - a.h; });
+  }
+  function pkShow(g, keep) {
+    var k = g.getAttribute('data-pk'), h = '', i;
+    if (!keep) clearTimeout(pkTm);
+    if (g.querySelector('.dp-pk') || (k === 'a' && g.classList.contains('open'))) return;
+    if (k === 'q') { var q = qItems(); if (q.length < 2) return; for (i = 0; i < q.length; i++) h += '<span' + (q[i].cur ? ' class="cur"' : '') + ' style="--i:' + Math.min(i, 9) + '">' + (q[i].b ? '<em>' + q[i].b + '</em>' : '') + esc(q[i].q) + (q[i].tag ? '<small>' + esc(q[i].tag) + '</small>' : '') + '</span>'; }
+    else { g.classList.add('open'); pkKind = k; box.classList.add('pk'); clearTimeout(hideT); return; } // audio: the same line, every language written out
+    var d = document.createElement('div'); d.className = 'dp-pk'; d.innerHTML = h; g.appendChild(d); g.classList.add('open');
+    pkKind = k; box.classList.add('pk'); clearTimeout(hideT);
+  }
+  function pkHide() {
+    clearTimeout(pkTm); clearTimeout(pkHold); pkKind = '';
+    if (headBox) { var d = headBox.querySelectorAll('.dp-pk'), o = headBox.querySelectorAll('.dp-hit.open'), n; for (n = 0; n < d.length; n++) d[n].parentNode.removeChild(d[n]); for (n = 0; n < o.length; n++) o[n].classList.remove('open'); }
+    if (box.classList.contains('pk')) { box.classList.remove('pk'); ui(); }
+  }
+  if (headBox) {
+    headBox.addEventListener('pointerover', function (e) { if (e.pointerType !== 'mouse') return; var g = e.target.closest && e.target.closest('.dp-hit'); if (g) { clearTimeout(pkTm); if (pkKind && pkKind !== g.getAttribute('data-pk')) pkHide(); pkShow(g); } });
+    headBox.addEventListener('pointerout', function (e) { if (e.pointerType !== 'mouse') return; var g = e.target.closest && e.target.closest('.dp-hit'); if (g && !g.contains(e.relatedTarget)) { clearTimeout(pkTm); pkTm = setTimeout(pkHide, 140); } });
+    headBox.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('.dp-hit')) { e.preventDefault(); e.stopPropagation(); } });
   }
 
   // short text for the bar buttons
@@ -875,10 +989,10 @@ export const DIRECT_JS = String.raw`(function () {
       return h;
     }
     var o = inf(), oh = v.videoHeight ? snapQ(v.videoWidth, v.videoHeight) : (parseInt(o.res, 10) || 0);
-    h += row('data-sq', -1, qIdx < 0, 'Original', [[oh ? oh + 'p' : '', 'hi'], [o.codec || (fm && fm.vc) || ''], picChip(fm, (window.msDirect && window.msDirect.name) || '', !!(o.codec || (fm && fm.vc))), [fmtSize(o.bytes)], [o.bytes && dur ? fmtRate(o.bytes * 8 / dur) : '']]);
+    h += row('data-sq', -1, qIdx < 0, 'Original', [[oh ? oh + 'p' : '', 'hi'], picChip(fm, (window.msDirect && window.msDirect.name) || '', !!(o.codec || (fm && fm.vc))), [o.codec || (fm && fm.vc) || ''], [fmtSize(o.bytes)], [o.bytes && dur ? fmtRate(o.bytes * 8 / dur) : '']]);
     side.video.forEach(function (t, n) {
       var m = t.meta || {};
-      h += row('data-sq', n, qIdx === n, t.label, [[m.vc], picChip(m, t.label, !!m.vc), [fmtSize(m.size)], [fmtRate(m.br || (m.size && dur ? m.size * 8 / dur : 0))]]);
+      h += row('data-sq', n, qIdx === n, t.label, [picChip(m, t.label, !!m.vc), [m.vc], [fmtSize(m.size)], [fmtRate(m.br || (m.size && dur ? m.size * 8 / dur : 0))]]);
     });
     return h;
   }
@@ -947,7 +1061,7 @@ export const DIRECT_JS = String.raw`(function () {
     }
     h += row('data-ss', -1, subIdx < 0 && dxSubSel < 0, 'Off', []);
     if (emb.length) {
-      emb.forEach(function (t, n) { h += row('data-es', n, dxSubSel === n, subName(t, n), [[lang(t), 'hi'], [t.fmt], [t.img ? 'Pro engine only' : 'decoder', t.img ? 'warn' : 'dec']]); });
+      emb.forEach(function (t, n) { h += row('data-es', n, dxSubSel === n, subName(t, n), [[lang(t), 'hi'], [t.img ? 'Pro engine only' : '', 'warn'], [t.fmt], [t.img ? '' : 'decoder', 'dec']]); });
     } else list.forEach(function (t, n) { var m = t.meta || {}; h += row('data-ss', n, subIdx === n, t.label, [[lang(t, m), 'hi'], [m.fmt]]); });
     if (subIdx >= 0 || dxSubSel >= 0) {
       h += '<h4>Style</h4><div class="dp-prev" style="' + styleVars() + '"><span>Sample subtitle text</span></div>';
@@ -1115,7 +1229,7 @@ export const DIRECT_JS = String.raw`(function () {
   }
   function closeCtx() { if (ctx) { ctx.classList.remove('open'); ctxAcc = ''; } }
   function copyText(t) { try { navigator.clipboard.writeText(t).then(function () { say('Link copied', 1400); }, function () { say('Could not copy the link', 1400); }); } catch (e) { say('Could not copy the link', 1400); } }
-  box.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); openCtx(e.clientX, e.clientY); }, true);
+  box.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); if (e.target.closest && e.target.closest('.dp-hit')) return; openCtx(e.clientX, e.clientY); }, true);
   v.addEventListener('dragstart', function (e) { e.preventDefault(); });
   function openMenuAt(mode) { menuMode = mode; drawMenu(); menu.style.right = ''; menu.classList.add('open'); }
   ctx.addEventListener('click', function (e) {

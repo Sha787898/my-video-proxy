@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { parseTitle, subLine } from '../../../utils/titleParse';
-import { hdrOf, langName } from './hdr';
+import { hdrOf, langName, qBadge } from './hdr';
 
 // ===== Pro engine =====
 // Plays what a normal <video> cannot: MKV, HEVC / AV1, DDP 5.1 (E-AC3), DTS, TrueHD, embedded chapters, every audio track and subtitle.
@@ -28,6 +28,22 @@ const OVER_CSS = `
 .ms-head p { margin:4px 0 0; font-weight:500; font-size:clamp(11px,1vw,13px); line-height:1.35; color:#cbd5e1; text-shadow:0 1px 8px rgba(0,0,0,.7); }
 .ms-head p b { color:#fdba74; font-weight:700; }
 .ms-head p.src { font-size:11px; color:#94a3b8; letter-spacing:.03em; margin-top:3px; }
+/* hover (mouse only - a phone never reacts to it, so nothing extra runs there) on the languages or the quality line: every audio / every quality slides out; let go and it folds back */
+.ms-hit { display:block; width:fit-content; max-width:100%; pointer-events:auto; cursor:default; }
+@media (hover:none), (pointer:coarse) { .ms-hit { pointer-events:none !important; } }
+.ms-head:not(.on) .ms-hit { pointer-events:none; }
+.ms-n { display:inline-block; margin-left:7px; padding:0 6px; border-radius:6px; font-style:normal; font-weight:700; font-size:.92em; line-height:1.5; background:rgba(255,255,255,.14); color:#fff; vertical-align:baseline; transition:background .2s; }
+.ms-hit:hover .ms-n, .ms-peek .ms-n { background:rgba(239,68,68,.85); }
+.ms-peek > p { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; }
+.ms-hit.ms-peek { max-width:min(680px,92vw); }
+.ms-ex { display:inline; animation:msPkC .35s cubic-bezier(.2,.9,.3,1.15) both; }
+.ms-pk { display:flex; flex-wrap:wrap; gap:6px; margin:7px 0 2px; max-width:min(560px,92vw); animation:msPk .26s cubic-bezier(.2,.8,.25,1) both; }
+.ms-pk span { display:inline-flex; align-items:baseline; gap:6px; padding:5px 10px; border-radius:10px; font:600 12px/1.2 system-ui,sans-serif; color:#e2e8f0; border:1px solid rgba(255,255,255,.18); background:linear-gradient(155deg,rgba(60,66,84,.5),rgba(14,16,24,.62)); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); box-shadow:0 8px 22px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.1); animation:msPkC .3s cubic-bezier(.2,.9,.3,1.15) both; animation-delay:calc(var(--i,0) * 45ms); }
+.ms-pk span em { font-style:normal; font-weight:800; font-size:10px; padding:1px 5px; border-radius:5px; background:#ef4444; color:#fff; letter-spacing:.03em; align-self:center; }
+.ms-pk span small { font-size:10px; font-weight:600; color:#94a3b8; }
+.ms-pk span.cur { border-color:rgba(239,68,68,.9); background:linear-gradient(155deg,rgba(239,68,68,.38),rgba(60,10,16,.6)); color:#fff; } .ms-pk span.cur small { color:#fecaca; }
+@keyframes msPk { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+@keyframes msPkC { from { opacity:0; transform:translateX(-18px) scale(.96); } to { opacity:1; transform:none; } }
 .ms-stuck { position:absolute; left:50%; bottom:92px; transform:translateX(-50%); pointer-events:auto; display:flex; align-items:center; gap:10px; width:max-content; max-width:92%; padding:9px 10px 9px 14px; border-radius:12px; background:rgba(16,18,24,.94); border:1px solid rgba(255,255,255,.2); color:#e2e8f0; font:600 12px/1.3 system-ui,sans-serif; box-shadow:0 12px 34px rgba(0,0,0,.5); }
 .ms-stuck button { flex:none; border:0; border-radius:8px; padding:7px 11px; background:#ef4444; color:#fff; font:700 12px system-ui,sans-serif; cursor:pointer; }
 .ms-stuck button:hover { background:#f87171; }
@@ -44,10 +60,12 @@ const OVER_CSS = `
   .ms-head h1 { font-size:14px; max-width:90%; }
   .ms-head p, .ms-head p.src { font-size:10.5px; margin-top:2px; max-width:92%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ms-head p.src { font-size:9.5px; }
+  .ms-hit { max-width:92%; } .ms-head .ms-hit > p, .ms-head .ms-hit > p.src { max-width:none; }
+  .ms-pk { gap:4px; margin:5px 0 1px; } .ms-pk span { padding:3px 7px; font-size:10px; border-radius:7px; gap:4px; } .ms-pk span em { font-size:8.5px; padding:0 4px; } .ms-pk span small { font-size:8.5px; }
   .ms-skip { right:max(10px,env(safe-area-inset-right)); bottom:72px; font-size:11.5px; border-radius:10px; }
   .ms-skip span { padding:7px 11px 6px; gap:5px; } .ms-skip svg { width:14px; height:14px; }
 }
-@media (prefers-reduced-motion: reduce) { .ms-skip { animation:none; } }
+@media (prefers-reduced-motion: reduce) { .ms-skip, .ms-pk, .ms-pk span { animation:none; } }
 `;
 
 const CSS = `
@@ -91,6 +109,9 @@ export default function ProPlayer({ id, name, base }) {
     const [meta, setMeta] = useState(null);
     const [skip, setSkip] = useState(null); // { label, to, key }
     const [curQ, setCurQ] = useState(null); // the extra quality version being played (null = the original file)
+    const [qx, setQx] = useState([]); // the extra quality versions the owner added
+    const [peek, setPeek] = useState(''); // '' | 'a' (all audio) | 'q' (all qualities): the title card, opened by hover or press-and-hold
+    const hold = useRef({ tm: 0, on: false, leave: 0 });
     const [ov, setOv] = useState(null); // the layer inside the player's own page that carries the title card and the Skip button
     const ctl = useRef({}); // lets the Skip button talk to the effect below
     const t = parseTitle(name);
@@ -98,7 +119,7 @@ export default function ProPlayer({ id, name, base }) {
     useEffect(() => {
         let dead = false; let el = null; let slow = null; let mo = null; let mo2 = null; let decTimer = null; let skipTimer = null; let sub = null; let ovEl = null; let moC = null; let ccEl = null; let stuckTimer = null;
         const chapters = []; const dismissed = new Set(); let info = null; const quals = { byLabel: {}, list: [] };
-        setOv(null); setSkip(null); setBar(null); setStuck(false); setCurQ(null); ctl.current = { dismiss: (k) => dismissed.add(k) };
+        setOv(null); setSkip(null); setBar(null); setStuck(false); setCurQ(null); setQx([]); setPeek(''); ctl.current = { dismiss: (k) => dismissed.add(k) };
         const toLite = () => { try { const u = new URL(location.href); u.searchParams.set('e', 'lite'); location.replace(u.toString()); } catch (e) { /* ignore */ } };
 
         // chips in the player's quality / audio menus: codec, SDR or HDR, Mbps, size (it reads them from our own file facts)
@@ -175,6 +196,7 @@ export default function ProPlayer({ id, name, base }) {
                 if (info) setMeta(info);
                 const mainA = info && Array.isArray(info.audios) ? info.audios.map((a) => langName(a.lang)).filter(Boolean) : [];
                 if (mainA.length || extraA.length) setLangs([...new Set([...mainA, ...extraA])]);
+                setQx(Array.isArray(tr.video) ? tr.video : []);
                 setStage('file');
                 const url = `${base}/p/${encodeURIComponent(id)}/${encodeURIComponent(name || 'video.mkv')}`;
                 el = document.createElement(TAG);
@@ -219,6 +241,7 @@ export default function ProPlayer({ id, name, base }) {
                 el.addEventListener('errordisplay', (e) => { if (!dead) { setStage('ready'); setMsg((e.detail && e.detail.message) || ''); } });
                 el.addEventListener('qualitychange', (e) => { // the title card follows the version that plays now
                     const d = (e && e.detail) || {}; if (dead || !quals.list.length) return;
+                    if (!d.src && !d.label) return; // the engine also reports plain heights (no version named): those must not reset the title back to the original file
                     const hit = quals.byLabel[d.label] || quals.list.find((q) => q.url === d.src);
                     setCurQ(hit || null);
                 });
@@ -250,7 +273,7 @@ export default function ProPlayer({ id, name, base }) {
                 host.current.insertBefore(el, host.current.firstChild);
                 slow = setTimeout(() => { if (!dead) setStage((s) => (s === 'ready' ? s : 'slow')); }, 14000);
                 // watch the player's menus so our chips are there whenever one opens
-                const arm = () => { if (!el.shadowRoot) return; if (!ovEl) { ovEl = document.createElement('div'); ovEl.className = 'ms-over'; el.shadowRoot.appendChild(ovEl); setOv(ovEl); } if (mo) return; mo = new MutationObserver(onMut); mo.observe(el.shadowRoot, { childList: true, subtree: true }); decorate(); };
+                const arm = () => { if (!el.shadowRoot) return; if (!ovEl) { ovEl = document.createElement('div'); ovEl.className = 'ms-over'; el.shadowRoot.appendChild(ovEl); setOv(ovEl); ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchend', 'contextmenu'].forEach((ty) => ovEl.addEventListener(ty, (ev) => { const n = ev.target; if (n && n.closest && n.closest('.ms-hit')) ev.stopPropagation(); /* a hold or a click on the title card is not the player's tap / pause */ if (ty === 'contextmenu' && n && n.closest && n.closest('.ms-hit')) ev.preventDefault(); })); } if (mo) return; mo = new MutationObserver(onMut); mo.observe(el.shadowRoot, { childList: true, subtree: true }); decorate(); };
                 arm(); el.addEventListener('loadedmetadata', arm, { once: true }); sub = setInterval(() => { if (el && el.shadowRoot) { arm(); clearInterval(sub); } }, 400);
             } catch (e) {
                 if (dead) return;
@@ -260,7 +283,7 @@ export default function ProPlayer({ id, name, base }) {
                 setTimeout(toLite, 1200);
             }
         })();
-        return () => { dead = true; clearTimeout(slow); clearTimeout(skipTimer); clearTimeout(decTimer); clearInterval(sub); clearInterval(stuckTimer); try { if (mo) mo.disconnect(); if (mo2) mo2.disconnect(); if (moC) moC.disconnect(); if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ } };
+        return () => { dead = true; clearTimeout(hold.current.tm); clearTimeout(hold.current.leave); clearTimeout(slow); clearTimeout(skipTimer); clearTimeout(decTimer); clearInterval(sub); clearInterval(stuckTimer); try { if (mo) mo.disconnect(); if (mo2) mo2.disconnect(); if (moC) moC.disconnect(); if (el && el.parentNode) el.parentNode.removeChild(el); } catch (e) { /* ignore */ } };
     }, [id, name, base]);
 
     useEffect(() => { if (stage !== 'ready') return undefined; const tm = setTimeout(() => setGone(true), 800); return () => clearTimeout(tm); }, [stage]);
@@ -281,7 +304,20 @@ export default function ProPlayer({ id, name, base }) {
     // third line of the title card: source, quality and picture type of the version that plays now
     const qm = curQ ? { ...(curQ.meta || {}), q: (curQ.meta && curQ.meta.q) || (curQ.label ? String(curQ.label).split(' ')[0] : '') } : meta;
     const qh = curQ ? hdrOf(curQ.meta || {}, curQ.label) : hdrOf(meta, name);
-    const showHead = stage === 'ready' && (bar === null ? (hot || paused) : bar);
+    const showHead = stage === 'ready' && (!!peek || (bar === null ? (hot || paused) : bar));
+    // every quality (the original file + the extra versions), best first; the one that plays now is marked
+    const qItems = (() => {
+        if (!qx.length) return [];
+        const mk = (m, lab, cur) => { const q = (m && m.q) || String(lab || '').split(' ')[0]; const hd = hdrOf(m || {}, lab) || (m && m.vc ? 'SDR' : ''); return { q, b: qBadge(q), tag: [m && m.vc, hd].filter(Boolean).join(' \u00b7 '), cur, h: parseInt(q, 10) || (m && m.h) || 0 }; };
+        const all = [mk(meta || {}, name, !curQ), ...qx.map((x) => mk(x.meta || {}, x.label, curQ === x))];
+        return all.sort((a, b) => b.h - a.h);
+    })();
+    const peekOn = (k) => { clearTimeout(hold.current.leave); setPeek(k); };
+    const peekOff = (soon) => { clearTimeout(hold.current.tm); clearTimeout(hold.current.leave); hold.current.on = false; if (soon) hold.current.leave = setTimeout(() => setPeek(''), 140); else setPeek(''); };
+    const peekProps = (k) => ({
+        onPointerEnter: (e) => { if (e.pointerType === 'mouse') peekOn(k); },
+        onPointerLeave: (e) => { if (e.pointerType === 'mouse') peekOff(true); },
+    });
     return (
         <div className="pp" ref={host}>
             <style>{CSS}</style>
@@ -291,8 +327,17 @@ export default function ProPlayer({ id, name, base }) {
                     <style>{OVER_CSS}</style>
                     <div className={`ms-head ${showHead ? 'on' : ''}`}>
                         <h1>{t.title}</h1>
-                        {(line.length > 0 || langs.length > 0) && <p>{line.join(' \u00b7 ')}{line.length > 0 && langs.length > 0 ? ' \u00b7 ' : ''}{langs.length > 0 && <b>{langs.slice(0, 12).join(', ')}{langs.length > 12 ? ` +${langs.length - 12}` : ''}</b>}</p>}
-                        {(t.source || (qm && (qm.q || qm.hdr)) || qh) && <p className="src">{[t.source, qm && qm.q, qh].filter(Boolean).join(' \u00b7 ')}</p>}
+                        {(line.length > 0 || langs.length > 0) && (
+                            <div className={`ms-hit ${peek === 'a' ? 'ms-peek' : ''}`} {...(langs.length > 0 ? peekProps('a') : {})}>
+                                <p>{line.join(' \u00b7 ')}{line.length > 0 && langs.length > 0 ? ' \u00b7 ' : ''}{langs.length > 0 && <b>{langs.slice(0, 12).join(', ')}{peek === 'a' ? (langs.length > 12 ? <span className="ms-ex">{`, ${langs.slice(12).join(', ')}`}</span> : null) : (langs.length > 12 ? ` +${langs.length - 12}` : '')}</b>}</p>
+                            </div>
+                        )}
+                        {(t.source || (qm && (qm.q || qm.hdr)) || qh) && (
+                            <div className={`ms-hit ${peek === 'q' ? 'ms-peek' : ''}`} {...(qItems.length > 1 ? peekProps('q') : {})}>
+                                <p className="src">{[t.source, qm && qm.q, qh].filter(Boolean).join(' \u00b7 ')}{qItems.length > 1 && <i className="ms-n">{`+${qItems.length - 1}`}</i>}</p>
+                                {peek === 'q' && qItems.length > 1 && <div className="ms-pk">{qItems.map((x, i) => <span key={i} className={x.cur ? 'cur' : ''} style={{ '--i': Math.min(i, 9) }}>{x.b && <em>{x.b}</em>}{x.q}{x.tag && <small>{x.tag}</small>}</span>)}</div>}
+                            </div>
+                        )}
                     </div>
                     {stuck && (
                         <div className="ms-stuck" role="status">
