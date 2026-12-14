@@ -35,7 +35,7 @@ const OVER_CSS = `
 .ms-n { display:inline-block; margin-left:7px; padding:0 6px; border-radius:6px; font-style:normal; font-weight:700; font-size:.92em; line-height:1.5; background:rgba(255,255,255,.14); color:#fff; vertical-align:baseline; transition:background .2s; }
 .ms-hit:hover .ms-n, .ms-peek .ms-n { background:rgba(239,68,68,.85); }
 .ms-peek > p { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; }
-.ms-hit.ms-peek { max-width:min(680px,92vw); }
+.ms-hit.ms-peek { max-width:100%; } /* same width as when closed: if it got narrower, a pointer resting on the right end would flip it open and shut forever */
 .ms-ex { display:inline; animation:msPkC .35s cubic-bezier(.2,.9,.3,1.15) both; }
 .ms-pk { display:flex; flex-wrap:wrap; gap:6px; margin:7px 0 2px; max-width:min(560px,92vw); animation:msPk .26s cubic-bezier(.2,.8,.25,1) both; }
 .ms-pk span { display:inline-flex; align-items:baseline; gap:6px; padding:5px 10px; border-radius:10px; font:600 12px/1.2 system-ui,sans-serif; color:#e2e8f0; border:1px solid rgba(255,255,255,.18); background:linear-gradient(155deg,rgba(60,66,84,.5),rgba(14,16,24,.62)); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); box-shadow:0 8px 22px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.1); animation:msPkC .3s cubic-bezier(.2,.9,.3,1.15) both; animation-delay:calc(var(--i,0) * 45ms); }

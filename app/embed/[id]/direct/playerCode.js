@@ -156,7 +156,7 @@ export const DIRECT_CSS = String.raw`.dp { position:absolute; inset:0; backgroun
 .dp-hit { display:block; width:fit-content; max-width:calc(100% - 280px); pointer-events:none; }
 .dp-hit > p { max-width:none; }
 .dp-hit b .l { display:none; } .dp-hit.open b .s { display:none; } .dp-hit.open b .l { display:inline; animation:dpPkC .35s cubic-bezier(.2,.9,.3,1.15) both; }
-.dp-hit.open > p { white-space:normal; overflow:visible; text-overflow:clip; } .dp-hit.open { max-width:min(680px,92%); }
+.dp-hit.open > p { white-space:normal; overflow:visible; text-overflow:clip; } .dp-hit.open { max-width:calc(100% - 280px); }
 .dp.ui .dp-hit, .dp.paused .dp-hit, .dp.pk .dp-hit { pointer-events:auto; }
 @media (hover:none), (pointer:coarse) { .dp .dp-hit { pointer-events:none !important; } }
 .dp.pk .dp-top { opacity:1; }
@@ -209,7 +209,7 @@ export const DIRECT_CSS = String.raw`.dp { position:absolute; inset:0; backgroun
   .dp-head h1 { font-size:14px; max-width:92%; }
   .dp-head p, .dp-head p.src { font-size:10.5px; margin-top:2px; max-width:92%; }
   .dp-head p.src { font-size:9.5px; }
-  .dp-hit { max-width:92%; } .dp-head .dp-hit > p, .dp-head .dp-hit > p.src { max-width:none; }
+  .dp-hit, .dp-hit.open { max-width:92%; } .dp-head .dp-hit > p, .dp-head .dp-hit > p.src { max-width:none; }
   .dp-pk { gap:4px; margin:5px 0 1px; } .dp-pk span { padding:3px 7px; font-size:10px; border-radius:7px; gap:4px; } .dp-pk span em { font-size:8.5px; padding:0 4px; } .dp-pk span small { font-size:8.5px; }
   .dp-toast { left:50%; right:auto; transform:translateX(-50%); top:68px; max-width:86%; }
   .dp-menu, .dp-ctx, .dp-note, .dp-resume, .dp-toast, .dp-stats { -webkit-backdrop-filter:blur(16px) saturate(1.5); backdrop-filter:blur(16px) saturate(1.5); }
@@ -263,6 +263,36 @@ export const DIRECT_CSS = String.raw`.dp { position:absolute; inset:0; backgroun
 }
 @media (max-width:600px) { .dp-skip { right:max(10px,env(safe-area-inset-right)); bottom:calc(78px + env(safe-area-inset-bottom)); font-size:11.5px; border-radius:11px; } .dp-skip span { padding:8px 12px 7px; gap:5px; } .dp-skip svg { width:14px; height:14px; } }
 @media (prefers-reduced-motion:reduce) { .dp-skip.show, .dp-skip.show i { animation:none; } }
+/* ===== v57: phones + small embed frames. Sizes come from the player box itself (JS sets --mb above the bar, --mh height, --mw width): a popup never grows past ~75% of the width / ~50% of the height and always stays inside the frame ===== */
+.dp { touch-action:manipulation; }
+.dp:not(.paused) .dp-big svg { margin-left:0; }
+@media (hover:none), (pointer:coarse) {
+  .dp.ui:not(.wait):not(.err):not(.hide) .dp-big { display:flex; }
+  .dp-big { width:68px; height:68px; margin:-34px 0 0 -34px; }
+  .dp-big svg { width:40px; height:40px; }
+}
+.dp.sm .dp-menu, .dp.sm .dp-menu.rich { left:auto; right:8px; bottom:var(--mb,84px); width:var(--mw,280px); min-width:0; max-width:none; max-height:var(--mh,50%); border-radius:12px; padding:3px; box-sizing:border-box; overscroll-behavior:contain; }
+.dp.sm .dp-menu h4 { padding:5px 8px 2px; }
+.dp.sm .dp-menu button { min-height:30px; padding:4px 8px; font-size:12px; gap:6px; }
+.dp.sm .dp-menu .mi { flex-wrap:nowrap; overflow:hidden; gap:6px; }
+.dp.sm .dp-menu .mi b { font-size:12px; min-width:0; flex:0 1 auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dp.sm .dp-chips { flex:none; flex-wrap:nowrap; }
+.dp.sm .dp-chips em:nth-child(n+3) { display:none; }
+.dp.sm .dp-hint { display:none; }
+.dp.sm .dp-seg { flex-wrap:wrap; padding:2px 3px 3px; } .dp.sm .dp-seg button { padding:4px 8px !important; }
+.dp.sm .dp-find { height:28px; }
+.dp.xs .dp-menu button { min-height:25px; padding:2px 7px; font-size:11.5px; }
+.dp.xs .dp-menu h4 { padding:3px 7px 1px; font-size:9px; }
+.dp.xs .dp-chips em { font-size:8.5px; padding:2px 5px; } .dp.xs .dp-chips em:nth-child(n+2) { display:none; }
+.dp.sm .dp-note { bottom:var(--mb,84px); left:8px; right:8px; max-height:var(--mh,50%); overflow:auto; padding:8px 10px; font-size:11.5px; box-sizing:border-box; }
+.dp.sm .dp-resume { bottom:var(--mb,84px); left:8px; right:8px; transform:none; max-width:none; font-size:12.5px; padding:6px 7px 6px 12px; gap:6px; flex-wrap:wrap; justify-content:center; box-sizing:border-box; } .dp.sm .dp-resume button { padding:7px 11px; font-size:12px; }
+.dp.sm .dp-skip { bottom:calc(var(--mb,84px) + 2px); }
+.dp.sm .dp-toast { top:40px; max-width:84%; font-size:12px; } .dp.xs .dp-toast { top:8px; }
+.dp.sm .dp-ctx { width:min(236px,80%); max-height:calc(100% - 16px); overflow:auto; box-sizing:border-box; }
+.dp.sm .dp-fit { display:none; }
+.dp.xs .dp-row { height:34px; } .dp.xs .dp-seek { height:16px; } .dp.xs .dp-times { font-size:11px; padding-bottom:0; } .dp.xs .dp-bar { padding-bottom:calc(3px + env(safe-area-inset-bottom)); }
+.dp.xs .dp-b { width:32px; height:32px; } .dp.xs .dp-t { padding:0 5px; gap:4px; height:32px; font-size:12px; } .dp.xs .dp-spd { display:none !important; }
+.dp.xs .dp-big { width:54px; height:54px; margin:-27px 0 0 -27px; } .dp.xs .dp-big svg { width:32px; height:32px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 `;
 
@@ -272,6 +302,7 @@ export const DIRECT_JS = String.raw`(function () {
   var v = box.querySelector('video');
   var $ = function (s) { return box.querySelector(s); };
   var ID = box.getAttribute('data-id');
+  var touchy = !!(window.matchMedia && window.matchMedia('(hover:none),(pointer:coarse)').matches); // a phone or tablet: finger, not mouse
   var ICON = {
     play: '<svg viewBox="0 0 24 24"><path d="M9.2 4.9c-1-.65-2.3.07-2.3 1.27v11.66c0 1.2 1.3 1.92 2.3 1.27l9.1-5.83c.92-.59.92-1.95 0-2.54z"/></svg>',
     pause: '<svg viewBox="0 0 24 24"><rect x="6.2" y="4.8" width="4.1" height="14.4" rx="1.5"/><rect x="13.7" y="4.8" width="4.1" height="14.4" rx="1.5"/></svg>',
@@ -316,7 +347,8 @@ export const DIRECT_JS = String.raw`(function () {
   function fmt(t) { if (!isFinite(t)) return '0:00'; t = Math.max(0, Math.floor(t)); var h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s; }
   function say(msg, ms) { toast.textContent = msg; toast.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(function () { toast.classList.remove('show'); }, ms || 2200); }
   function ui() { box.classList.add('ui'); box.classList.remove('hide'); clearTimeout(hideT); if (!v.paused && !menu.classList.contains('open')) hideT = setTimeout(function () { box.classList.remove('ui'); box.classList.add('hide'); }, 3000); }
-  function toggle() { if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); if (dub && sa) { try { saFollow(true); } catch (e) {} saPlay(); } flashPP('play'); } else { v.pause(); flashPP('pause'); } }
+  function bigShown() { try { return getComputedStyle($('.dp-big')).display !== 'none'; } catch (e) { return false; } }
+  function toggle() { var quiet = touchy && bigShown(); if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); if (dub && sa) { try { saFollow(true); } catch (e) {} saPlay(); } if (!quiet) flashPP('play'); } else { v.pause(); if (!quiet) flashPP('pause'); } }
   function flashPP(k) { var f = $('.dp-pf'); if (!f) return; f.innerHTML = ICON[k]; f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
   function skip(d) { if (!v.duration) return; v.currentTime = Math.min(Math.max(0, v.currentTime + d), v.duration); }
   function store(k, val) { try { localStorage.setItem(k, String(val)); } catch (e) {} }
@@ -740,8 +772,8 @@ export const DIRECT_JS = String.raw`(function () {
   v.addEventListener('canplay', function () { started = true; box.classList.remove('wait'); maybeResume(); });
   v.addEventListener('durationchange', maybeResume);
   v.addEventListener('ended', function () { store(key, 0); });
-  v.addEventListener('playing', function () { started = true; box.classList.remove('wait', 'paused'); $('.dp-pp').innerHTML = ICON.pause; ui(); });
-  v.addEventListener('pause', function () { box.classList.add('paused'); $('.dp-pp').innerHTML = ICON.play; ui(); });
+  v.addEventListener('playing', function () { started = true; box.classList.remove('wait', 'paused'); $('.dp-pp').innerHTML = ICON.pause; $('.dp-big').innerHTML = ICON.pause; ui(); });
+  v.addEventListener('pause', function () { box.classList.add('paused'); $('.dp-pp').innerHTML = ICON.play; $('.dp-big').innerHTML = ICON.play; ui(); });
   v.addEventListener('waiting', function () { if (!v.paused) box.classList.add('wait'); });
   v.addEventListener('seeking', function () { box.classList.add('wait'); });
   v.addEventListener('seeked', function () { box.classList.remove('wait'); if (shotWant && !switching) { shotWant = false; setTimeout(snap, 350); } });
@@ -812,28 +844,49 @@ export const DIRECT_JS = String.raw`(function () {
   seek.addEventListener('pointercancel', function () { drag = false; seek.classList.remove('drag'); });
 
   // ---------- buttons ----------
-  $('.dp-pp').onclick = toggle; $('.dp-big').onclick = toggle;
+  $('.dp-pp').onclick = toggle;
+  $('.dp-big').onclick = function (e) {
+    if (e) e.stopPropagation();
+    if (!touchy) { toggle(); return; }
+    var now = Date.now(); clearTimeout(tapT);
+    if (now - lastTap < 300) { lastTap = 0; fsToggle(); return; } // double tap in the middle = full screen
+    lastTap = now; tapT = setTimeout(function () { lastTap = 0; toggle(); }, 260);
+  };
   $('.dp-back').onclick = function () { skip(-10); }; $('.dp-fwd').onclick = function () { skip(10); };
   $('.dp-mute').onclick = function () { setMute(!muted()); };
   vol.oninput = function () { v.volume = parseFloat(vol.value); setMute(v.volume === 0); };
+  // full screen: on a phone it also turns the screen to landscape (whichever way the phone is held), and back to normal on exit
+  function fsEl() { var d = document; return d.fullscreenElement || d.webkitFullscreenElement || null; }
+  function lockLand() {
+    try {
+      var o = window.screen && screen.orientation;
+      if (!touchy || !o || !o.lock) return;
+      if (v.videoWidth && v.videoHeight && v.videoHeight > v.videoWidth * 1.05) return; // an upright (portrait) video stays upright
+      var pr = o.lock('landscape'); if (pr && pr.catch) pr.catch(function () {});
+    } catch (e) {}
+  }
+  function unlockLand() { try { if (window.screen && screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {} }
   function fsToggle() {
     var d = document;
-    if (d.fullscreenElement || d.webkitFullscreenElement) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
-    var el = box; var p = (el.requestFullscreen || el.webkitRequestFullscreen || v.webkitEnterFullscreen);
-    if (!p) return;
-    var r = p.call(p === v.webkitEnterFullscreen ? v : el);
-    if (r && r.then) r.then(function () { try { if (screen.orientation && screen.orientation.lock && v.videoWidth > v.videoHeight) screen.orientation.lock('landscape').catch(function () {}); } catch (e) {} }).catch(function () {});
+    if (fsEl()) { var ex = d.exitFullscreen || d.webkitExitFullscreen; if (ex) { try { var pe = ex.call(d); if (pe && pe.catch) pe.catch(function () {}); } catch (e) {} } unlockLand(); return; }
+    var rq = box.requestFullscreen || box.webkitRequestFullscreen;
+    if (rq) {
+      var r = null; try { r = rq.call(box); } catch (e) {}
+      lockLand(); // right away (inside the tap) ...
+      if (r && r.then) r.then(lockLand, function () {}); // ... and again once full screen is really on
+    } else if (v.webkitEnterFullscreen) { try { v.webkitEnterFullscreen(); } catch (e) {} } // iPhone: the system's own full-screen player, it turns by itself
   }
   $('.dp-fs').onclick = fsToggle;
-  document.addEventListener('fullscreenchange', function () { $('.dp-fs').innerHTML = document.fullscreenElement ? ICON.fsx : ICON.fs; });
+  function fsChanged() { var on = !!fsEl(); $('.dp-fs').innerHTML = on ? ICON.fsx : ICON.fs; box.classList.toggle('fs', on); if (on) lockLand(); else unlockLand(); fitBox(); }
+  document.addEventListener('fullscreenchange', fsChanged); document.addEventListener('webkitfullscreenchange', fsChanged);
   var pip = $('.dp-pip'); if (!document.pictureInPictureEnabled) pip.style.display = 'none';
   pip.onclick = function () { if (document.pictureInPictureElement) document.exitPictureInPicture(); else if (v.requestPictureInPicture) v.requestPictureInPicture().catch(function () {}); };
   function openMenu(mode, e) {
     e.stopPropagation();
     if (menu.classList.contains('open') && menuMode === mode) { menu.classList.remove('open'); return; }
-    hideResume(); menuMode = mode; drawMenu(); menu.classList.add('open'); ui();
+    hideResume(); menuMode = mode; fitBox(); drawMenu(); menu.classList.add('open'); ui();
     var bt = e.currentTarget || (e.target && e.target.closest && e.target.closest('button'));
-    menu.style.right = (bt && box.clientWidth > 600) ? Math.max(8, Math.round(box.getBoundingClientRect().right - bt.getBoundingClientRect().right)) + 'px' : '';
+    menu.style.right = (bt && box.clientWidth > 600 && !box.classList.contains('sm')) ? Math.max(8, Math.round(box.getBoundingClientRect().right - bt.getBoundingClientRect().right)) + 'px' : '';
     var f = menu.querySelector('.dp-find'); if (f && !(window.matchMedia && window.matchMedia('(hover:none)').matches)) f.focus();
   }
   $('.dp-more').onclick = function (e) { openMenu('main', e); };
@@ -1353,6 +1406,19 @@ export const DIRECT_JS = String.raw`(function () {
     else if (/^[0-9]$/.test(k) && v.duration) v.currentTime = v.duration * (+k) / 10;
     ui();
   });
+
+  // ---------- the player box decides how big the popups are (a phone's embed frame is small) ----------
+  function fitBox() {
+    var w = box.clientWidth, h = box.clientHeight; if (!w || !h) return;
+    var xs = h < 250 || w < 340, sm = xs || h < 420 || w < 520;
+    box.classList.toggle('xs', xs); box.classList.toggle('sm', sm);
+    var bar = $('.dp-bar'), bh = bar && bar.offsetHeight ? bar.offsetHeight : 76, rowH = xs ? 25 : sm ? 31 : 38;
+    var room = Math.max(70, h - bh - 10), mh = Math.min(room, Math.max(Math.round(h * 0.5), rowH * 5 + 16));
+    box.style.setProperty('--mb', (bh + 6) + 'px'); box.style.setProperty('--mh', mh + 'px');
+    box.style.setProperty('--mw', Math.round(Math.min(w - 16, Math.max(Math.min(w * 0.75, 360), Math.min(190, w - 16)))) + 'px');
+  }
+  fitBox(); window.addEventListener('resize', fitBox);
+  if (window.ResizeObserver) { try { new ResizeObserver(fitBox).observe(box); } catch (e) {} }
   box.classList.add('paused');
 })();
 `;
