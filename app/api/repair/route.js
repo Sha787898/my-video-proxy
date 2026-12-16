@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { parseProfiles } from '../../utils/profiles';
-import { SERVERS, DEFAULT_ACTIVE, PDLINK_SERVERS, KEY_MAP, resolveMirrors, domainsFromSettings } from '../../utils/mirrors';
+import { SERVERS, DEFAULT_ACTIVE, PDLINK_SERVERS, KEY_MAP, DIRECT_HOSTS, resolveMirrors, domainsFromSettings } from '../../utils/mirrors';
+import { checkDirectHost } from '../../utils/directHosts';
 
 // "Check & repair": looks at ONE file of the logged-in owner and says, server by server, whether its copy is really there.
 // It only READS (the repair itself reuses /api/upload and /api/vidshared, restricted to the servers that need it, so nothing is uploaded twice).
@@ -134,6 +135,18 @@ export async function POST(request) {
                 continue;
             }
             if (id === 'vidshared') { add({ id, name, type, state: 'checking', note: '', fix: true }, async (r) => { const s = await checkVidShared(vsKey, have.code); r.state = s === 'unknown' ? 'ok' : s; r.note = s === 'dead' ? 'VidShared could not prepare this video' : s === 'pending' ? 'VidShared is still preparing it' : 'Ready'; r.fix = s === 'dead'; }); continue; }
+            // FileSunny / TodayFiles: ask the host's own API (more exact than opening the player page)
+            if (DIRECT_HOSTS.includes(id)) {
+                const dk = get1(`${id}_api_key`);
+                if (!dk) { add({ id, name, type, state: 'ok', note: 'Link saved', fix: false }); continue; }
+                add({ id, name, type, state: 'checking', note: '', fix: true }, async (r) => {
+                    const s = await checkDirectHost(id, dk, have.code);
+                    r.state = s === 'unknown' ? 'ok' : s;
+                    r.note = s === 'dead' ? `${name} no longer has this video` : s === 'pending' ? `${name} is still preparing it` : s === 'unknown' ? 'Link saved (host did not answer the check)' : 'Ready';
+                    r.fix = s === 'dead';
+                });
+                continue;
+            }
             if (type === 'task') { add({ id, name, type, state: 'pending', note: 'Upload is running on the host (can take a few minutes)', fix: false }); continue; }
             const rm = resolved.find((x) => x.id === id);
             const url = rm && (rm.embed || rm.url);

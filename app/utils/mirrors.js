@@ -16,7 +16,13 @@ export const DEFAULT_ACTIVE = {
     mixdrop: false, buzzheavier: false, mega: false,
     vidara: false, filepress: false, streamp2p: false, player4me: false,
     upnshare: false, rpmshare: false, streamtape: false,
+    filesunny: false, todayfiles: false,
 };
+
+// FileSunny / TodayFiles are NOT sent through the upload Worker: the site talks to their API itself (app/api/direct), one file at a time from the background queue.
+// Vidara is also one-at-a-time (it downloads the whole file before it answers).
+export const DIRECT_HOSTS = ['filesunny', 'todayfiles'];
+export const SERIAL_SERVERS = ['vidara', ...DIRECT_HOSTS];
 
 // manage-sites server id -> the key name the upload Worker expects (also used by the Check & repair tool: add a new server HERE and in SERVERS)
 export const KEY_MAP = {
@@ -39,6 +45,8 @@ export const KEY_MAP = {
     upnshare: 'upnshare_key',
     rpmshare: 'rpmshare_key',
     streamtape: 'streamtape_key',
+    filesunny: 'filesunny_key',
+    todayfiles: 'todayfiles_key',
 };
 
 // PDLink-এর শেয়ার লিংক: https://pdlk.site/g/<share_id>
@@ -70,6 +78,11 @@ export const SERVERS = {
     // VidShared: the player link is set in Manage Sites (VidShared > Set player link), e.g. https://your-player.com/e  (or with {code} in it)
     vidshared:   { name: 'VidShared',   type: 'stream',   host: '',                           view: '/{c}',   embed: '/{c}' },
     filepress:   { name: 'Filepress',    type: 'download', host: 'https://filebee.xyz',        view: '/file/{c}' },                        // ⚠️
+
+    // FileSunny / TodayFiles: the watch page is the embed page (host/{c}); `dl` makes a second row (host/download/{c}) that is listed as a download link.
+    // Change the domain any time in Manage Sites > Set custom domain: every old file follows.
+    filesunny:   { name: 'FileSunny',    type: 'stream',   host: 'https://filesunny-play.com', view: '/{c}',   embed: '/{c}', dl: '/download/{c}' }, // ✅ (links from the owner)
+    todayfiles:  { name: 'TodayFiles',   type: 'stream',   host: 'https://todayfiles-play.com', view: '/{c}',  embed: '/{c}', dl: '/download/{c}' }, // ✅ (links from the owner)
 
     // type 'task' = রিমোট-আপলোড শুরু হয়েছে, Worker শুধু task id পায়; চূড়ান্ত ভিডিও লিংক হোস্টের স্ট্যাটাস API দিয়ে পরে আনতে হয়
     streamp2p:   { name: 'StreamP2P',    type: 'task',     host: 'https://streamp2p.com',      view: '' },
@@ -148,6 +161,12 @@ export function resolveMirrors(list, domains = {}) {
     for (const m of Array.isArray(list) ? list : []) {
         out.push(resolveMirror(m, domains));
         // VidShared also gives a multi-quality download: shown as its own download link once "Set download link" is filled in Manage Sites
+        // servers with a `dl` path (FileSunny, TodayFiles) also give their download page as its own download row
+        const sc = m && SERVERS[m.id];
+        if (sc && sc.dl && m.code && !isUrl(m.code) && !String(m.code).startsWith('Failed')) {
+            const host = normDomain(domains[`${m.id}_domain`]) || sc.host || '';
+            if (host) out.push({ id: `${m.id}_dl`, name: `${sc.name} (download)`, type: 'download', code: m.code, url: `${host}${sc.dl.replace('{c}', String(m.code).trim())}`, embed: null });
+        }
         if (m && m.id === 'vidshared' && m.code && domains.vidshared_dl_domain) {
             const dl = normDomain(domains.vidshared_dl_domain);
             const code = encodeURIComponent(String(m.code).trim());
@@ -159,12 +178,12 @@ export function resolveMirrors(list, domains = {}) {
 }
 // The owner's own server order (Manage Sites > Server order). Works on any list whose items have an `id`.
 // Listed ids come first, in that order; servers that are not in the list keep their old order after them.
-// VidShared's extra download row follows VidShared.
+// A server's extra download row (VidShared, FileSunny, TodayFiles: id ends with _dl) follows its server.
 export function sortByOrder(list, order) {
     const arr = Array.isArray(list) ? list : [];
     if (!Array.isArray(order) || !order.length) return arr;
     const rank = (id) => {
-        const base = id === 'vidshared_dl' ? 'vidshared' : id;
+        const base = String(id).endsWith('_dl') ? String(id).slice(0, -3) : id;
         const i = order.indexOf(base);
         return i < 0 ? 1e6 : i;
     };

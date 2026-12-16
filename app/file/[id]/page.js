@@ -2,7 +2,7 @@
 
 import { use, Suspense, useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import { resolveMirrors, sortByOrder } from '../../utils/mirrors';
+import { resolveMirrors, sortByOrder, DIRECT_HOSTS } from '../../utils/mirrors';
 import { embedBase } from '../../utils/embedOrigin';
 import { parseConfig, resolvePrefs, readOverrides, saveOverrides, isLocked, themeVars, THEMES, BGS, BRANDS } from '../../utils/playerConfig';
 import { Bg3D, BrandMark } from '../../components/Bg3D';
@@ -185,7 +185,8 @@ function RepairModal({ id, onClose, onDone }) {
         if (!s || !todo.length || srcBad) return;
         setPhase('fixing'); setLog([]);
         const say = (t) => setLog((l) => [...l, t]);
-        const main = todo.filter((r) => r.id !== 'vidara' && r.id !== 'vidshared');
+        const main = todo.filter((r) => r.id !== 'vidara' && r.id !== 'vidshared' && !DIRECT_HOSTS.includes(r.id));
+        const errs = {};
         const only = []; const force = [];
         main.forEach((r) => { const ids = r.id === 'pdlink' ? (r.group || []) : [r.id]; ids.forEach((x) => { only.push(x); if (r.state === 'dead') force.push(x); }); });
         todo.forEach((r) => setRow(r.id, 'fixing', 'Uploading...'));
@@ -206,13 +207,20 @@ function RepairModal({ id, onClose, onDone }) {
                 say('Preparing VidShared');
                 await post('/api/vidshared', { fileId: id, profile: profRef.current, force: todo.find((r) => r.id === 'vidshared').state === 'dead' });
             }
+            for (const h of DIRECT_HOSTS) {
+                const dx = todo.find((r) => r.id === h);
+                if (!dx) continue;
+                say(`Uploading to ${dx.name}`);
+                const rr = await post('/api/direct', { fileId: id, server: h, profile: profRef.current, force: dx.state === 'dead' });
+                if (rr.d && rr.d.error) errs[h] = String(rr.d.error).slice(0, 160);
+            }
             say('Checking again');
             await new Promise((r) => setTimeout(r, 4000));
             const res = await fetch('/api/repair', { method: 'POST', headers: headers(s), body: JSON.stringify({ fileId: id }) });
             const d = await res.json().catch(() => ({}));
             if (res.ok && d.rows) {
                 const was = new Set(todo.map((r) => r.id));
-                setRows(d.rows.map((r) => (was.has(r.id) && (r.state === 'ok' || r.state === 'pending') ? { ...r, state: r.state === 'ok' ? 'fixed' : r.state } : (was.has(r.id) ? { ...r, state: 'failed', note: 'Still not ready. Try again in a minute' } : r))));
+                setRows(d.rows.map((r) => (was.has(r.id) && (r.state === 'ok' || r.state === 'pending') ? { ...r, state: r.state === 'ok' ? 'fixed' : r.state } : (was.has(r.id) ? { ...r, state: 'failed', note: errs[r.id] || 'Still not ready. Try again in a minute' } : r))));
                 setSource(d.source);
             }
             setPhase('done');

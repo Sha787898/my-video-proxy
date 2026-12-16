@@ -17,7 +17,7 @@ const supabase = createClient(supabaseUrl, supabaseAnonKey);
 const NODE_TYPE = {
     vidmoly: 'stream', abyss: 'stream', voe: 'stream', streamhg: 'stream', earnvids: 'stream', turboviplay: 'stream',
     dropload: 'stream', ruby: 'stream', byse: 'stream', vidara: 'stream', vidshared: 'stream', streamp2p: 'stream', player4me: 'stream',
-    upnshare: 'stream', rpmshare: 'stream', streamtape: 'stream',
+    upnshare: 'stream', rpmshare: 'stream', streamtape: 'stream', filesunny: 'stream', todayfiles: 'stream',
     gcloud: 'download', pixeldrain: 'download', vikingfile: 'download', gofile: 'download', sendnow: 'download',
     mixdrop: 'download', buzzheavier: 'download', mega: 'download', filepress: 'download',
 };
@@ -49,7 +49,9 @@ const DEFAULT_NODES = [
     { id: 'player4me', name: 'Player4Me', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'upnshare', name: 'UpnShare', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'rpmshare', name: 'RPMShare', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
-    { id: 'streamtape', name: 'Streamtape', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', email: '', extraField: 'login', extraLabel: 'Login' }
+    { id: 'streamtape', name: 'Streamtape', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', email: '', extraField: 'login', extraLabel: 'Login' },
+    { id: 'filesunny', name: 'FileSunny', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
+    { id: 'todayfiles', name: 'TodayFiles', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' }
 ];
 
 export default function ManageSitesPage() {

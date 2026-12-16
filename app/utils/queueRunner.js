@@ -24,12 +24,12 @@ export function subscribe(fn) { S.listeners.add(fn); return () => S.listeners.de
 const emit = () => S.listeners.forEach((f) => { try { f(); } catch (e) { /* ignore */ } });
 
 // make a file eligible again (the "Force Sync" button)
-export function resetJob(id) { lsDel(`ms_q_${id}`); lsDel(`ms_lock_${id}`); }
+export function resetJob(id) { lsDel(`ms_q_${id}`); lsDel(`ms_lock_${id}`); lsDel(`ms_sert_${id}`); }
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const authHeaders = (session) => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` });
 
-// ---- slow / rate-limited servers (Vidara, VidShared) run ONE file at a time each, in the background, with retries ----
+// ---- slow / rate-limited servers (Vidara, VidShared, FileSunny, TodayFiles) run ONE file at a time each, in the background, with retries ----
 // (many files at once made them answer "too many requests"; one by one always worked)
 const LANES = {};
 function lane(name, fn) {
@@ -38,6 +38,13 @@ function lane(name, fn) {
     LANES[name] = run.catch(() => {});
     return run;
 }
+// rounds are counted per file + server: a wait between rounds, and after SER_MAX_ROUNDS the background gives up (Check & repair can still fix it)
+const SER_GATED = ['vidara', 'filesunny', 'todayfiles'];
+const SER_MAX_ROUNDS = 8;
+const tryKey = (id) => `ms_sert_${id}`;
+const tryOf = (id, name) => (lsGet(tryKey(id)) || {})[name] || { n: 0, at: 0 };
+function tryBump(id, name) { const all = lsGet(tryKey(id)) || {}; all[name] = { n: ((all[name] || {}).n || 0) + 1, at: Date.now() }; lsSet(tryKey(id), all); }
+function tryClear(id, name) { const all = lsGet(tryKey(id)) || {}; delete all[name]; if (Object.keys(all).length) lsSet(tryKey(id), all); else lsDel(tryKey(id)); }
 const serKey = (id) => `ms_ser_${id}`;
 const serGet = (id) => lsGet(serKey(id)) || {};
 function serDone(id, name) {
@@ -46,17 +53,43 @@ function serDone(id, name) {
     if (Object.keys(cur).length) lsSet(serKey(id), cur); else lsDel(serKey(id));
 }
 
+// One call to the site for Vidara. recover = only look for a copy that is already on Vidara (nothing is sent).
+async function vidaraCall(session, id, original, profile, recover) {
+    try {
+        const res = await fetch('/api/upload', { method: 'POST', headers: authHeaders(session), body: JSON.stringify({ links: original, uploadType: 'gdrive', phase: 'serial', fileId: id, only: ['vidara'], profile: profile || 'default', ...(recover ? { recover: true } : {}) }) });
+        let d = {};
+        try { d = await res.json(); } catch (e) { /* not JSON */ }
+        if (res.ok && d.skipped) return 'done';
+        const f = res.ok ? (d.files || [])[0] : null;
+        if (f && (f.mirrors || []).some((m) => m.id === 'vidara')) return 'done';
+        return res.status === 401 ? 'stop' : 'wait';
+    } catch (e) { return 'wait'; }
+}
+
+// Vidara downloads the whole file before it answers, so the answer can come late. The link is sent ONCE (the site first looks whether the file is
+// already on Vidara and takes that copy over); if no code came back we only LOOK again every 40 s instead of sending the same link again.
 async function vidaraTask(session, id, original, profile) {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    let r = await vidaraCall(session, id, original, profile, false);
+    for (let i = 0; i < 7 && r === 'wait'; i++) {
+        await wait(40000);
+        r = await vidaraCall(session, id, original, profile, true);
+    }
+    return r === 'done';
+}
+
+// FileSunny / TodayFiles: the site talks to the host API (/api/direct). saved = the Play ID is stored. A pending TodayFiles upload is looked at again
+// (the site finds the upload it already made, so the file is never sent twice).
+async function directHostTask(session, id, server, profile) {
+    for (let attempt = 0; attempt < 6; attempt++) {
         try {
-            const res = await fetch('/api/upload', { method: 'POST', headers: authHeaders(session), body: JSON.stringify({ links: original, uploadType: 'gdrive', phase: 'serial', fileId: id, profile: profile || 'default' }) });
+            const res = await fetch('/api/direct', { method: 'POST', headers: authHeaders(session), body: JSON.stringify({ fileId: id, server, profile: profile || 'default' }) });
             let d = {};
             try { d = await res.json(); } catch (e) { /* not JSON */ }
-            if (res.ok && d.skipped) return true;
-            const f = res.ok ? (d.files || [])[0] : null;
-            if (f && (f.mirrors || []).some((m) => m.id === 'vidara')) return true;
+            if (res.ok && (d.skipped || d.saved)) return true;
+            if (res.status === 401 || res.status === 404) return true; // nothing a retry can fix
+            if (d && d.retryable === false) return true; // e.g. a wrong API key: Check & repair shows it
         } catch (e) { /* retry */ }
-        await wait(attempt === 0 ? 20000 : 45000);
+        await wait(attempt === 0 ? 20000 : 40000);
     }
     return false;
 }
@@ -76,21 +109,29 @@ async function vidsharedTask(session, id, profile) {
 }
 
 function scheduleSerial(session, id, original, only, profile) {
-    const want = only || { vidara: 1, vidshared: 1 };
+    const want = only || { vidara: 1, vidshared: 1, filesunny: 1, todayfiles: 1 };
     lsSet(serKey(id), { ...serGet(id), ...want });
     const go = (name, fn) => {
         if (!want[name] || S.bg.has(`${name}:${id}`)) return;
+        const gated = SER_GATED.includes(name);
+        if (gated) {
+            const t = tryOf(id, name);
+            if (t.n >= SER_MAX_ROUNDS) { serDone(id, name); tryClear(id, name); return; } // gave up: Check & repair can still fix it
+            if (t.n > 0 && Date.now() - t.at < 45000 * Math.min(t.n, 4)) return; // wait between rounds
+        }
         S.bg.add(`${name}:${id}`);
         lane(name, async () => {
             let ok = false;
             try { ok = await fn(); } finally { S.bg.delete(`${name}:${id}`); }
-            if (ok) serDone(id, name);
+            if (ok) { serDone(id, name); if (gated) tryClear(id, name); } else if (gated) tryBump(id, name);
             await wait(3000); // small gap between files
             emit();
         });
     };
     go('vidara', () => vidaraTask(session, id, original, profile));
     go('vidshared', () => vidsharedTask(session, id, profile));
+    go('filesunny', () => directHostTask(session, id, 'filesunny', profile));
+    go('todayfiles', () => directHostTask(session, id, 'todayfiles', profile));
 }
 
 async function runJob(supabase, session, file) {
@@ -112,7 +153,7 @@ async function runJob(supabase, session, file) {
         if (!res.ok) throw new Error(data.error || `Server answered ${res.status}`);
         if (data.errors && data.errors.length && !(data.files || []).length) throw new Error(data.errors[0].error);
         const done = (data.files || [])[0];
-        // Vidara + VidShared continue in the background, one file at a time (the queue slot is free for the next file right away)
+        // Vidara, VidShared, FileSunny and TodayFiles continue in the background, one file at a time (the queue slot is free for the next file right away)
         scheduleSerial(session, id, file.original_url, undefined, file.profile);
         if (data.skipped) await supabase.from('files').update({ status: 'Active' }).eq('id', id); // only the one-at-a-time servers are on: nothing else to wait for
         if (data.skipped || (done && done.status === 'Active')) { lsDel(`ms_q_${id}`); mascotSay('cheer', `${String(file.title || file.original_url || 'A file').slice(0, 40)} is on all servers! ✅`, { force: true }); }
@@ -128,7 +169,7 @@ async function runJob(supabase, session, file) {
     }
 }
 
-// pick up Vidara / VidShared work that was left when a tab was closed
+// pick up Vidara / VidShared / FileSunny / TodayFiles work that was left when a tab was closed
 async function resumeSerial(supabase, session) {
     try {
         for (let i = 0; i < localStorage.length; i++) {

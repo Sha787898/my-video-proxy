@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { embedBase } from '../../utils/embedOrigin';
 import { createClient } from '@supabase/supabase-js';
-import { SERVERS, PDLINK_SERVERS, KEY_MAP, buildMirror, resolveMirrors, domainsFromSettings } from '../../utils/mirrors';
+import { SERVERS, PDLINK_SERVERS, KEY_MAP, DEFAULT_ACTIVE, DIRECT_HOSTS, buildMirror, resolveMirrors, domainsFromSettings } from '../../utils/mirrors';
+import { vidaraFind, fastBase } from '../../utils/directHosts';
 import { parseProfiles, PROFILES_KEY } from '../../utils/profiles';
 import { parseQuality } from '../../utils/quality';
 
@@ -34,15 +35,7 @@ const STATUS_KEY = {
     streamtape: 'streamtape_status',
 };
 
-// settings-এ `${id}_active` সেভ না থাকলে এই ডিফল্ট
-const DEFAULT_ACTIVE = {
-    vidmoly: true, abyss: true, gcloud: true, pixeldrain: true,
-    vikingfile: false, gofile: false, voe: false, sendnow: false, streamhg: false,
-    earnvids: false, turboviplay: false, dropload: false, ruby: false, byse: false,
-    mixdrop: false, buzzheavier: false, mega: false,
-    vidara: false, filepress: false, streamp2p: false, player4me: false,
-    upnshare: false, rpmshare: false, streamtape: false,
-};
+// settings-এ `${id}_active` সেভ না থাকলে ডিফল্ট: utils/mirrors.js (DEFAULT_ACTIVE)
 
 function formatSize(sizeVal) {
     const bytes = parseInt(sizeVal, 10);
@@ -124,6 +117,7 @@ export async function POST(request) {
 
         const keys = {};
         for (const [id, workerKey] of Object.entries(KEY_MAP)) {
+            if (DIRECT_HOSTS.includes(id)) continue; // FileSunny / TodayFiles keys stay on the site (they are used by /api/direct)
             const v = get(`${id}_api_key`);
             if (v) keys[workerKey] = v;
         }
@@ -141,7 +135,12 @@ export async function POST(request) {
         if (onlyList) activeServers = activeServers.filter((id) => onlyList.includes(id));
         if (phase === 'main') activeServers = activeServers.filter((id) => !SERIAL_SERVERS.includes(id));
         if (phase === 'serial') activeServers = activeServers.filter((id) => SERIAL_SERVERS.includes(id));
-        if (phase !== 'all' && activeServers.length === 0) {
+        // FileSunny / TodayFiles are uploaded by /api/direct (the site talks to their API), never by the Worker
+        const directWanted = activeServers.filter((id) => DIRECT_HOSTS.includes(id));
+        activeServers = activeServers.filter((id) => !DIRECT_HOSTS.includes(id));
+        // recover = only look for copies that are already on Vidara (nothing is sent again)
+        const recoverOnly = body.recover === true;
+        if ((phase !== 'all' || directWanted.length > 0) && activeServers.length === 0) {
             return NextResponse.json({ success: true, skipped: true, files: [], errors: [] });
         }
 
@@ -163,41 +162,68 @@ export async function POST(request) {
             // and for "which servers do we already hold a code for" (so a re-run only retries what is missing)
             const single = linkArray.length === 1 && wantId;
             let have = [];
+            let prevRow = null;
             if (single) {
                 try {
-                    const { data: prev0 } = await supabase.from('files').select('mirrors').eq('id', wantId).maybeSingle();
+                    const { data: prev0 } = await supabase.from('files').select('mirrors, name, size').eq('id', wantId).maybeSingle();
+                    prevRow = prev0 || null;
                     if (prev0 && Array.isArray(prev0.mirrors)) have = prev0.mirrors.filter((m) => m && m.code).map((m) => m.id);
                 } catch (e) { /* ignore */ }
             }
-            const linkConfig = { ...config, have, force: forceList, ...(DL_BASE && single ? { fast: { base: DL_BASE, id: wantId } } : {}) };
-            let workerRes;
-            try {
-                workerRes = await fetch(WORKER_URL, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Site-Secret': SITE_SECRET,
-                    },
-                    body: JSON.stringify({ driveUrl: link, uid: userId, config: linkConfig }),
-                    signal: AbortSignal.timeout(55000),
-                });
-            } catch (e) {
-                return { ok: false, original_url: link, error: 'Worker unreachable: ' + e.message };
+
+            // ---- Vidara: look for a copy that is ALREADY on Vidara (found by its name) before anything is sent ----
+            // Vidara downloads the whole file before it answers, so a slow answer used to be cut off: the file was on Vidara but its code never
+            // reached the site (and a blind second send made another copy). A copy that is already there is simply taken over.
+            const vKey = keys[KEY_MAP.vidara] || process.env.VIDARA_API_KEY || '';
+            let workerServers = activeServers;
+            const adopted = {};
+            if (single && vKey && workerServers.includes('vidara') && !have.includes('vidara') && prevRow && prevRow.name && (recoverOnly || !forceList.includes('vidara'))) {
+                const found = await vidaraFind(vKey, prevRow.name);
+                if (found) { adopted.vidara = found; workerServers = workerServers.filter((x) => x !== 'vidara'); }
             }
+            if (recoverOnly) workerServers = workerServers.filter((x) => x !== 'vidara');
 
             let resData = {};
-            try {
-                resData = await workerRes.json();
-            } catch {
-                return { ok: false, original_url: link, error: `Worker returned invalid response (HTTP ${workerRes.status})` };
-            }
+            if (workerServers.length === 0 && single && prevRow) {
+                // nothing for the Worker to do (the copy was just found, or only a look was asked): use what the file row already knows
+                resData = { status: 'success', data: { id: wantId, title: prevRow.name, size: null, sizeText: prevRow.size, results: {}, fromDb: true } };
+            } else {
+                const FAST = fastBase(new URL(request.url).origin) || DL_BASE;
+                const linkConfig = { ...config, servers: workerServers, have, force: forceList, ...(FAST && single ? { fast: { base: FAST, id: wantId } } : {}) };
+                let workerRes;
+                try {
+                    workerRes = await fetch(WORKER_URL, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-Site-Secret': SITE_SECRET,
+                        },
+                        body: JSON.stringify({ driveUrl: link, uid: userId, config: linkConfig }),
+                        signal: AbortSignal.timeout(55000),
+                    });
+                } catch (e) {
+                    return { ok: false, original_url: link, error: 'Worker unreachable: ' + e.message };
+                }
 
-            if (!workerRes.ok || resData.status !== 'success') {
-                return { ok: false, original_url: link, error: resData.message || `Worker error (HTTP ${workerRes.status})` };
+                try {
+                    resData = await workerRes.json();
+                } catch {
+                    return { ok: false, original_url: link, error: `Worker returned invalid response (HTTP ${workerRes.status})` };
+                }
+
+                if (!workerRes.ok || resData.status !== 'success') {
+                    return { ok: false, original_url: link, error: resData.message || `Worker error (HTTP ${workerRes.status})` };
+                }
             }
 
             const info = resData.data || {};
             const results = info.results || {};
+            Object.assign(results, adopted);
+            // the Worker stopped waiting (or Vidara answered too slowly) but the file may be on Vidara by now: take its code
+            if (vKey && activeServers.includes('vidara') && !recoverOnly && !adopted.vidara && !buildMirror('vidara', results.vidara) && info.title && !info.fromDb) {
+                const late = await vidaraFind(vKey, info.title);
+                if (late) results.vidara = late;
+            }
 
             const mirrors = [];
             const failed = [];
@@ -274,7 +300,7 @@ export async function POST(request) {
                 ok: true,
                 id: (linkArray.length === 1 && wantId) || info.id || Math.random().toString(36).substring(2, 10),
                 name: info.title || 'GDrive_Video.mp4',
-                size: formatSize(info.size),
+                size: info.fromDb ? (info.sizeText || 'Unknown Size') : formatSize(info.size),
                 status: resolved.some((m) => m.type !== 'task') ? 'Active' : 'Processing',
                 download_link: best || 'Processing Mirror Links...',
                 url: best || 'Processing Mirror Links...',

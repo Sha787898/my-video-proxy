@@ -2,11 +2,12 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { IconWrench, IconCheck, IconX, IconAlert, IconRefresh, IconChevronDown } from './Icons';
+import { DIRECT_HOSTS } from '../utils/mirrors';
 
 // Check & repair for one or many files.
 //  1. every file is CHECKED first (read only, /api/repair): which server really has it, which link is dead, is the Drive source alive
 //  2. REPAIR uploads only what is missing or dead (the servers that are fine are never touched, so nothing is uploaded twice)
-// Files are checked / repaired a few at a time; Vidara and VidShared run one by one (they refuse many requests at once).
+// Files are checked / repaired a few at a time; Vidara, VidShared, FileSunny and TodayFiles run one by one (they refuse many requests at once).
 // New servers need no change here: they come from /api/repair, which reads utils/mirrors.js.
 
 const LABEL = { ok: 'Working', dead: 'Needs repair', missing: 'Missing', pending: 'In progress', nokey: 'Setup needed', fixing: 'Uploading', fixed: 'Fixed', failed: 'Try again' };
@@ -18,7 +19,8 @@ async function pool(items, size, fn) {
     await Promise.all(Array.from({ length: Math.min(size, items.length) }, run));
 }
 
-let SERIAL = Promise.resolve(); // Vidara / VidShared: one at a time, across all files
+let SERIAL = Promise.resolve(); // Vidara / VidShared / FileSunny / TodayFiles: one at a time, across all files
+const ONE_BY_ONE = ['vidara', 'vidshared', ...DIRECT_HOSTS];
 const serial = (fn) => { const p = SERIAL.catch(() => {}).then(fn); SERIAL = p.catch(() => {}); return p; };
 
 export default function RepairCenter({ files, supabase, profiles = [], onClose, onDone }) {
@@ -29,6 +31,7 @@ export default function RepairCenter({ files, supabase, profiles = [], onClose, 
     const [prog, setProg] = useState({ done: 0, total: 0, label: '' });
     const [msg, setMsg] = useState('');
     const sess = useRef(null);
+    const errs = useRef({}); // `${fileId}:${serverId}` -> why the host refused (shown instead of the generic note)
     const alive = useRef(true);
     useEffect(() => () => { alive.current = false; }, []);
     const busy = phase === 'checking' || phase === 'fixing';
@@ -95,7 +98,7 @@ export default function RepairCenter({ files, supabase, profiles = [], onClose, 
         const setRow = (rid, state, note) => setRes((cur) => ({ ...cur, [f.id]: { ...cur[f.id], rows: cur[f.id].rows.map((x) => (x.id === rid ? { ...x, state, note: note ?? x.note } : x)) } }));
         todo.forEach((x) => setRow(x.id, 'fixing', 'Uploading...'));
         const pr = r.profile || 'default';
-        const main = todo.filter((x) => x.id !== 'vidara' && x.id !== 'vidshared');
+        const main = todo.filter((x) => !ONE_BY_ONE.includes(x.id));
         const only = []; const force = [];
         main.forEach((x) => { (x.id === 'pdlink' ? (x.group || []) : [x.id]).forEach((s) => { only.push(s); if (x.state === 'dead') force.push(s); }); });
         const link = f.original_url;
@@ -104,6 +107,12 @@ export default function RepairCenter({ files, supabase, profiles = [], onClose, 
         if (va) await serial(() => post('/api/upload', { links: link, uploadType: 'gdrive', fileId: f.id, phase: 'serial', profile: pr, only: ['vidara'], force: va.state === 'dead' ? ['vidara'] : [] }));
         const vs = todo.find((x) => x.id === 'vidshared');
         if (vs) await serial(() => post('/api/vidshared', { fileId: f.id, profile: pr, force: vs.state === 'dead' }));
+        for (const h of DIRECT_HOSTS) {
+            const dx = todo.find((x) => x.id === h);
+            if (!dx) continue;
+            const r = await serial(() => post('/api/direct', { fileId: f.id, server: h, profile: pr, force: dx.state === 'dead' }));
+            if (r && r.d && r.d.error) errs.current[`${f.id}:${h}`] = String(r.d.error).slice(0, 160); else delete errs.current[`${f.id}:${h}`];
+        }
     };
 
     const repairAll = async () => {
@@ -121,7 +130,7 @@ export default function RepairCenter({ files, supabase, profiles = [], onClose, 
             await sleep(4000);
             await pool(list, 3, async (f) => {
                 const n = await checkOne(f);
-                if (n.rows) n.rows = n.rows.map((x) => (before[f.id].has(x.id) ? (x.state === 'ok' ? { ...x, state: 'fixed' } : x.state === 'pending' ? x : { ...x, state: 'failed', note: 'Still not ready. Try again in a minute' }) : x));
+                if (n.rows) n.rows = n.rows.map((x) => (before[f.id].has(x.id) ? (x.state === 'ok' ? { ...x, state: 'fixed' } : x.state === 'pending' ? x : { ...x, state: 'failed', note: errs.current[`${f.id}:${x.id}`] || 'Still not ready. Try again in a minute' }) : x));
                 if (alive.current) { setRes((cur) => ({ ...cur, [f.id]: n })); setProg((p) => ({ ...p, done: p.done + 1 })); }
             });
             if (alive.current) { setPhase('done'); if (onDone) onDone(); }
