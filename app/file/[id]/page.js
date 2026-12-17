@@ -212,7 +212,7 @@ function RepairModal({ id, onClose, onDone }) {
                 if (!dx) continue;
                 say(`Uploading to ${dx.name}`);
                 const rr = await post('/api/direct', { fileId: id, server: h, profile: profRef.current, force: dx.state === 'dead' });
-                if (rr.d && rr.d.error) errs[h] = String(rr.d.error).slice(0, 160);
+                if (rr.d && (rr.d.error || rr.d.note)) errs[h] = String(rr.d.error || rr.d.note).slice(0, 200);
             }
             say('Checking again');
             await new Promise((r) => setTimeout(r, 4000));

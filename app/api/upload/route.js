@@ -140,6 +140,18 @@ export async function POST(request) {
         activeServers = activeServers.filter((id) => !DIRECT_HOSTS.includes(id));
         // recover = only look for copies that are already on Vidara (nothing is sent again)
         const recoverOnly = body.recover === true;
+        // when the look-only call was made: a new Vidara video that appeared after this time (and belongs to no other file) may be this file's copy
+        const sinceMs = Number(body.since) > Date.now() - 3 * 24 * 3600 * 1000 && Number(body.since) <= Date.now() ? Number(body.since) : 0;
+        const requestStart = Date.now();
+        // does another file already use this Vidara code? (when the look fails, answer yes: then nothing is taken by guess)
+        const vidaraClaimed = async (code) => {
+            try {
+                let { data, error } = await supabase.from('files').select('id, mirrors').order('created_at', { ascending: false }).limit(150);
+                if (error) ({ data, error } = await supabase.from('files').select('id, mirrors').limit(300));
+                if (error || !Array.isArray(data)) return true;
+                return data.some((f) => f.id !== wantId && Array.isArray(f.mirrors) && f.mirrors.some((m) => m && m.id === 'vidara' && String(m.code) === String(code)));
+            } catch (e) { return true; }
+        };
         if ((phase !== 'all' || directWanted.length > 0) && activeServers.length === 0) {
             return NextResponse.json({ success: true, skipped: true, files: [], errors: [] });
         }
@@ -178,7 +190,7 @@ export async function POST(request) {
             let workerServers = activeServers;
             const adopted = {};
             if (single && vKey && workerServers.includes('vidara') && !have.includes('vidara') && prevRow && prevRow.name && (recoverOnly || !forceList.includes('vidara'))) {
-                const found = await vidaraFind(vKey, prevRow.name);
+                const found = await vidaraFind(vKey, prevRow.name, recoverOnly && sinceMs ? { since: sinceMs, claimed: vidaraClaimed } : {});
                 if (found) { adopted.vidara = found; workerServers = workerServers.filter((x) => x !== 'vidara'); }
             }
             if (recoverOnly) workerServers = workerServers.filter((x) => x !== 'vidara');
@@ -221,7 +233,7 @@ export async function POST(request) {
             Object.assign(results, adopted);
             // the Worker stopped waiting (or Vidara answered too slowly) but the file may be on Vidara by now: take its code
             if (vKey && activeServers.includes('vidara') && !recoverOnly && !adopted.vidara && !buildMirror('vidara', results.vidara) && info.title && !info.fromDb) {
-                const late = await vidaraFind(vKey, info.title);
+                const late = await vidaraFind(vKey, info.title, { since: requestStart - 60000, claimed: vidaraClaimed });
                 if (late) results.vidara = late;
             }
 

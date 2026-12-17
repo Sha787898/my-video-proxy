@@ -140,7 +140,7 @@ export async function POST(request) {
                 const dk = get1(`${id}_api_key`);
                 if (!dk) { add({ id, name, type, state: 'ok', note: 'Link saved', fix: false }); continue; }
                 add({ id, name, type, state: 'checking', note: '', fix: true }, async (r) => {
-                    const s = await checkDirectHost(id, dk, have.code);
+                    const s = await checkDirectHost(id, dk, have.code, file.name);
                     r.state = s === 'unknown' ? 'ok' : s;
                     r.note = s === 'dead' ? `${name} no longer has this video` : s === 'pending' ? `${name} is still preparing it` : s === 'unknown' ? 'Link saved (host did not answer the check)' : 'Ready';
                     r.fix = s === 'dead';

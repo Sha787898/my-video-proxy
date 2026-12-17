@@ -54,9 +54,9 @@ function serDone(id, name) {
 }
 
 // One call to the site for Vidara. recover = only look for a copy that is already on Vidara (nothing is sent).
-async function vidaraCall(session, id, original, profile, recover) {
+async function vidaraCall(session, id, original, profile, recover, since) {
     try {
-        const res = await fetch('/api/upload', { method: 'POST', headers: authHeaders(session), body: JSON.stringify({ links: original, uploadType: 'gdrive', phase: 'serial', fileId: id, only: ['vidara'], profile: profile || 'default', ...(recover ? { recover: true } : {}) }) });
+        const res = await fetch('/api/upload', { method: 'POST', headers: authHeaders(session), body: JSON.stringify({ links: original, uploadType: 'gdrive', phase: 'serial', fileId: id, only: ['vidara'], profile: profile || 'default', ...(recover ? { recover: true, since } : {}) }) });
         let d = {};
         try { d = await res.json(); } catch (e) { /* not JSON */ }
         if (res.ok && d.skipped) return 'done';
@@ -69,10 +69,11 @@ async function vidaraCall(session, id, original, profile, recover) {
 // Vidara downloads the whole file before it answers, so the answer can come late. The link is sent ONCE (the site first looks whether the file is
 // already on Vidara and takes that copy over); if no code came back we only LOOK again every 40 s instead of sending the same link again.
 async function vidaraTask(session, id, original, profile) {
+    const since = Date.now(); // a new Vidara video that appears after this moment may be this file's copy
     let r = await vidaraCall(session, id, original, profile, false);
     for (let i = 0; i < 7 && r === 'wait'; i++) {
         await wait(40000);
-        r = await vidaraCall(session, id, original, profile, true);
+        r = await vidaraCall(session, id, original, profile, true, since);
     }
     return r === 'done';
 }

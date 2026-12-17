@@ -111,7 +111,7 @@ export default function RepairCenter({ files, supabase, profiles = [], onClose, 
             const dx = todo.find((x) => x.id === h);
             if (!dx) continue;
             const r = await serial(() => post('/api/direct', { fileId: f.id, server: h, profile: pr, force: dx.state === 'dead' }));
-            if (r && r.d && r.d.error) errs.current[`${f.id}:${h}`] = String(r.d.error).slice(0, 160); else delete errs.current[`${f.id}:${h}`];
+            if (r && r.d && (r.d.error || r.d.note)) errs.current[`${f.id}:${h}`] = String(r.d.error || r.d.note).slice(0, 200); else delete errs.current[`${f.id}:${h}`];
         }
     };
 

@@ -62,7 +62,7 @@ export async function POST(request) {
         if (!attempts.length && !cur) return NextResponse.json({ error: 'No source link for this file' }, { status: 400 });
 
         const run = server === 'filesunny' ? ensureFileSunny : ensureTodayFiles;
-        const result = await run(key, { have: cur ? String(cur.code) : '', force: !!body.force, title, attempts });
+        const result = await run(key, { have: cur ? String(cur.code) : '', force: !!body.force, title, attempts, idem: file.id });
 
         // the Play ID is kept like every other server's code (the domain is added when the page is shown)
         if (result.code && result.state !== 'failed') {
@@ -81,9 +81,9 @@ export async function POST(request) {
                 }
                 if (!saved) return NextResponse.json({ ok: false, error: 'Could not save: ' + (saveErr || 'the row kept changing, try again'), retryable: true }, { status: 500 });
             }
-            return NextResponse.json({ ok: true, state: result.state, saved: true, code: result.code, via: result.via || null });
+            return NextResponse.json({ ok: true, state: result.state, saved: true, code: result.code, via: result.via || null, play: result.play || '' });
         }
-        if (result.state === 'pending') return NextResponse.json({ ok: true, state: 'pending', saved: false, via: result.via || null });
+        if (result.state === 'pending') return NextResponse.json({ ok: true, state: 'pending', saved: false, via: result.via || null, note: result.note || '' });
         return NextResponse.json({ ok: false, state: 'failed', error: result.error || `${name} failed`, retryable: result.retryable !== false }, { status: 502 });
     } catch (e) {
         return NextResponse.json({ error: e.message || 'Internal Server Error' }, { status: 500 });
