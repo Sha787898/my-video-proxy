@@ -39,7 +39,7 @@ function lane(name, fn) {
     return run;
 }
 // rounds are counted per file + server: a wait between rounds, and after SER_MAX_ROUNDS the background gives up (Check & repair can still fix it)
-const SER_GATED = ['vidara', 'filesunny', 'todayfiles'];
+const SER_GATED = ['vidara', 'filesunny', 'todayfiles', 'dropload', 'vikingfile'];
 const SER_MAX_ROUNDS = 8;
 const tryKey = (id) => `ms_sert_${id}`;
 const tryOf = (id, name) => (lsGet(tryKey(id)) || {})[name] || { n: 0, at: 0 };
@@ -78,12 +78,12 @@ async function vidaraTask(session, id, original, profile) {
     return r === 'done';
 }
 
-// FileSunny / TodayFiles: the site talks to the host API (/api/direct). saved = the Play ID is stored. A pending TodayFiles upload is looked at again
+// FileSunny / TodayFiles / DropLoad / VikingFile: the site talks to the host API (/api/direct). saved = the Play ID is stored. A pending TodayFiles upload is looked at again
 // (the site finds the upload it already made, so the file is never sent twice).
 async function directHostTask(session, id, server, profile) {
     for (let attempt = 0; attempt < 6; attempt++) {
         try {
-            const res = await fetch('/api/direct', { method: 'POST', headers: authHeaders(session), body: JSON.stringify({ fileId: id, server, profile: profile || 'default' }) });
+            const res = await fetch('/api/direct', { method: 'POST', headers: authHeaders(session), body: JSON.stringify({ fileId: id, server, profile: profile || 'default', ...(attempt > 0 ? { look: true } : {}) }) });
             let d = {};
             try { d = await res.json(); } catch (e) { /* not JSON */ }
             if (res.ok && (d.skipped || d.saved)) return true;
@@ -110,7 +110,7 @@ async function vidsharedTask(session, id, profile) {
 }
 
 function scheduleSerial(session, id, original, only, profile) {
-    const want = only || { vidara: 1, vidshared: 1, filesunny: 1, todayfiles: 1 };
+    const want = only || { vidara: 1, vidshared: 1, filesunny: 1, todayfiles: 1, dropload: 1, vikingfile: 1 };
     lsSet(serKey(id), { ...serGet(id), ...want });
     const go = (name, fn) => {
         if (!want[name] || S.bg.has(`${name}:${id}`)) return;
@@ -133,6 +133,8 @@ function scheduleSerial(session, id, original, only, profile) {
     go('vidshared', () => vidsharedTask(session, id, profile));
     go('filesunny', () => directHostTask(session, id, 'filesunny', profile));
     go('todayfiles', () => directHostTask(session, id, 'todayfiles', profile));
+    go('dropload', () => directHostTask(session, id, 'dropload', profile));
+    go('vikingfile', () => directHostTask(session, id, 'vikingfile', profile));
 }
 
 async function runJob(supabase, session, file) {

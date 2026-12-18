@@ -117,7 +117,7 @@ export async function POST(request) {
 
         const keys = {};
         for (const [id, workerKey] of Object.entries(KEY_MAP)) {
-            if (DIRECT_HOSTS.includes(id)) continue; // FileSunny / TodayFiles keys stay on the site (they are used by /api/direct)
+            if (DIRECT_HOSTS.includes(id)) continue; // FileSunny / TodayFiles / DropLoad keys stay on the site (they are used by /api/direct)
             const v = get(`${id}_api_key`);
             if (v) keys[workerKey] = v;
         }
@@ -136,8 +136,10 @@ export async function POST(request) {
         if (phase === 'main') activeServers = activeServers.filter((id) => !SERIAL_SERVERS.includes(id));
         if (phase === 'serial') activeServers = activeServers.filter((id) => SERIAL_SERVERS.includes(id));
         // FileSunny / TodayFiles are uploaded by /api/direct (the site talks to their API), never by the Worker
-        const directWanted = activeServers.filter((id) => DIRECT_HOSTS.includes(id));
-        activeServers = activeServers.filter((id) => !DIRECT_HOSTS.includes(id));
+        // VikingFile goes direct only when its user hash is saved; otherwise it stays in the PDLink group
+        const isDirect = (id) => DIRECT_HOSTS.includes(id) && (id !== 'vikingfile' || !!get('vikingfile_api_key'));
+        const directWanted = activeServers.filter(isDirect);
+        activeServers = activeServers.filter((id) => !isDirect(id));
         // recover = only look for copies that are already on Vidara (nothing is sent again)
         const recoverOnly = body.recover === true;
         // when the look-only call was made: a new Vidara video that appeared after this time (and belongs to no other file) may be this file's copy

@@ -19,9 +19,10 @@ export const DEFAULT_ACTIVE = {
     filesunny: false, todayfiles: false,
 };
 
-// FileSunny / TodayFiles are NOT sent through the upload Worker: the site talks to their API itself (app/api/direct), one file at a time from the background queue.
+// FileSunny / TodayFiles / DropLoad / VikingFile are NOT sent through the upload Worker: the site talks to their API itself (app/api/direct), one file at a time from the background queue.
+// (VikingFile only when its user hash is saved in Manage Sites; without it VikingFile keeps going through PDLink as before.)
 // Vidara is also one-at-a-time (it downloads the whole file before it answers).
-export const DIRECT_HOSTS = ['filesunny', 'todayfiles'];
+export const DIRECT_HOSTS = ['filesunny', 'todayfiles', 'dropload', 'vikingfile'];
 export const SERIAL_SERVERS = ['vidara', ...DIRECT_HOSTS];
 
 // manage-sites server id -> the key name the upload Worker expects (also used by the Check & repair tool: add a new server HERE and in SERVERS)
@@ -126,7 +127,9 @@ export function resolveMirror(m, domains = {}) {
     const code = String(m.code ?? '').trim();
 
     if (m.id === 'pdlink') {
+        // Manage Sites > PDLink > domain. "https://pdlink.xyz" -> https://pdlink.xyz/g/<id>;  with {code} in it the address is used as written (https://x.com/s/{code})
         const custom = normDomain(domains.pdlink_domain);
+        if (custom && custom.includes('{code}')) return { ...m, url: isUrl(code) ? code : custom.replace('{code}', encodeURIComponent(code)), embed: null };
         const base = custom ? `${custom}/g/` : PDLINK_SHARE_BASE;
         return { ...m, url: isUrl(code) ? code : `${base}${code}`, embed: null };
     }

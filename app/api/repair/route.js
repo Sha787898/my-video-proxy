@@ -110,8 +110,11 @@ export async function POST(request) {
         // a file uploaded with a profile is only expected on that profile's servers
         let wanted = Object.keys(DEFAULT_ACTIVE).filter(isOn);
         if (prof) { wanted = prof.servers.filter((id) => id in DEFAULT_ACTIVE); vsOn = !!vsKey && prof.servers.includes('vidshared'); }
-        const pdOn = wanted.filter((id) => PDLINK_SERVERS.includes(id));
-        const single = wanted.filter((id) => !PDLINK_SERVERS.includes(id));
+        // VikingFile with a saved user hash is uploaded directly (its own row); without one it stays in the PDLink group
+        const vkDirect = !!get1('vikingfile_api_key');
+        const inPd = (id) => PDLINK_SERVERS.includes(id) && !(id === 'vikingfile' && vkDirect);
+        const pdOn = wanted.filter(inPd);
+        const single = wanted.filter((id) => !inPd(id));
 
         const out = [];
         const tasks = [];

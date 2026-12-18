@@ -374,9 +374,177 @@ export async function ensureTodayFiles(key, { have, force, title, attempts }) {
     return last;
 }
 
+
+// -------------------- DropLoad --------------------
+// API: https://dropload.co/api/...?key=...   upload by link: GET /upload/url?key=&url=  -> { status: 200, result: { filecode } }  (the host then fetches the file itself)
+// check: GET /file/info?key=&file_code=  (canplay)     queue: GET /file/url_uploads?key=  (status / progress of the links it is fetching)
+// The file name comes from the END of the link, so the fast Worker link (/d/<id>/<file name>) is the right source (the old "?id=..&up=1" link has no name).
+const DL_API = (process.env.DROPLOAD_API || 'https://dropload.co/api').replace(/\/+$/, '');
+const dlq = (path, key, params = {}, ms) => call(`${DL_API}${path}?${new URLSearchParams({ key, ...params })}`, { method: 'GET', headers: { Accept: 'application/json' } }, ms);
+// XFileSharing style: HTTP 200 with { status: 200 | 400 | 403 ..., msg }
+const dlOk = (r) => r.ok && (r.data.status === undefined || Number(r.data.status) === 200);
+const dlWhy = (r) => `HTTP ${Number(r.data.status) || r.status}${r.data.msg ? ': ' + text(r.data.msg).slice(0, 140) : ''}`;
+const dlBadKey = (r) => r.status === 401 || r.status === 403 || Number(r.data.status) === 401 || Number(r.data.status) === 403 || /invalid.*key|wrong.*key|key.*invalid/i.test(text(r.data.msg));
+const BAD_DL_KEY = 'DropLoad refused the API key. Manage Sites > DropLoad > API key (dropload.co > My Account > API key)';
+
+function dlQueue(r) {
+    const res = r && r.data ? r.data.result : null;
+    const list = Array.isArray(res) ? res : (res && (Array.isArray(res.queue) ? res.queue : (Array.isArray(res.files) ? res.files : (Array.isArray(res.requests) ? res.requests : []))));
+    return Array.isArray(list) ? list : [];
+}
+const dlCode = (x) => String((x && (x.file_code || x.filecode || x.code)) || '');
+
+async function dropStatus(key, code) {
+    try {
+        const r = await dlq('/file/info', key, { file_code: code });
+        if (!r.ok) return 'unknown';
+        if (dlBadKey(r)) return 'unknown';
+        const f = Array.isArray(r.data.result) ? r.data.result[0] : null;
+        if (!f) return Number(r.data.status) === 200 ? 'gone' : 'unknown';
+        if (Number(f.status) === 404 || /not found|no such|wrong/i.test(text(f.msg))) return 'gone';
+        if (String(f.canplay) === '1' || f.canplay === true) return 'ready';
+        // not playable yet: is the link still being fetched, or did that fail?
+        const q = await dlq('/file/url_uploads', key, { file_code: code }).catch(() => null);
+        const e = q && q.ok ? dlQueue(q).find((x) => dlCode(x) === code) : null;
+        if (e && /error|fail/i.test(String(e.status || ''))) return 'failed';
+        return 'pending';
+    } catch (e) { return 'unknown'; }
+}
+
+// the link was sent before but the answer was lost: it is in the host's queue under the same address
+async function dropFind(key, url, skipCode) {
+    try {
+        const r = await dlq('/file/url_uploads', key, {});
+        if (!dlOk(r)) return null;
+        const want = urlKey(url);
+        const hits = dlQueue(r).filter((x) => x && urlKey(x.remote_url || x.url) === want && dlCode(x) && dlCode(x) !== String(skipCode || ''));
+        if (!hits.length) return null;
+        const live = hits.find((x) => !/error|fail/i.test(String(x.status || '')));
+        return live ? { code: dlCode(live), status: String(live.status || '') } : null;
+    } catch (e) { return null; }
+}
+
+export async function ensureDropLoad(key, { have, force, attempts }) {
+    const dead = have ? String(have) : ''; // the copy we hold is gone/failed: a queue entry for that same code is not a new copy
+    if (have && !force) {
+        const st = await dropStatus(key, have);
+        if (st === 'ready' || st === 'pending' || st === 'unknown') return { state: st === 'unknown' ? 'pending' : st, code: have, kept: true };
+        // gone / failed -> a fresh copy below
+    }
+    let last = { state: 'failed', error: 'No source link for this file' };
+    for (let i = 0; i < attempts.length; i++) {
+        const url = attempts[i].url;
+        if (!force) {
+            const old = await dropFind(key, url, dead);
+            if (old) return { state: 'pending', code: old.code, via: attempts[i].via, adopted: true, note: 'DropLoad is already fetching it' };
+        }
+        let r = null, cut = false;
+        try { r = await dlq('/upload/url', key, { url }, 30000); } catch (e) { cut = true; last = { state: 'failed', error: 'DropLoad: ' + net(e), retryable: true }; }
+        if (cut) {
+            const f = await dropFind(key, url, dead); // no answer does not mean "not queued"
+            if (f) return { state: 'pending', code: f.code, via: attempts[i].via, adopted: true };
+            continue;
+        }
+        if (dlBadKey(r)) return { state: 'failed', error: BAD_DL_KEY, retryable: false };
+        const code = r.data && r.data.result && (r.data.result.filecode || r.data.result.file_code);
+        if (!dlOk(r) || !code) {
+            const f = await dropFind(key, url, dead); // a bad answer does not prove the link was not queued
+            if (f) return { state: 'pending', code: f.code, via: attempts[i].via, adopted: true };
+            last = { state: 'failed', error: 'DropLoad: ' + dlWhy(r), retryable: r.status !== 400 };
+            continue;
+        }
+        return { state: 'pending', code: String(code), via: attempts[i].via, note: 'DropLoad is fetching the file' };
+    }
+    return last;
+}
+
+// -------------------- VikingFile --------------------
+// API: https://vikingfile.com/api   "user" = the account's user hash (Manage Sites > VikingFile > key).
+//   link upload: GET /get-server -> { server }, then POST <server> (form: link, user, name) -> { name, size, hash, url }   (answers when the file is saved: can be slow)
+//   check: POST /check-file { hash } -> { exist }        list: POST /list-files { user, page } -> { files: [{ hash, name }], maxPages }
+// Without a user hash VikingFile still goes through PDLink (nothing changes).
+const VK_API = (process.env.VIKINGFILE_API || 'https://vikingfile.com/api').replace(/\/+$/, '');
+async function vkPost(url, fields, ms) {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.append(k, String(v));
+    return call(url, { method: 'POST', body: form, headers: { Accept: 'application/json' } }, ms);
+}
+const vkName = (s) => String(s || '').trim().toLowerCase();
+
+async function vkCheck(hash) {
+    try {
+        const r = await vkPost(`${VK_API}/check-file`, { hash }, 12000);
+        if (!r.ok) return 'unknown';
+        const d = r.data || {};
+        if (d.exist === undefined && d.exists === undefined) return 'unknown';
+        const ex = d.exist !== undefined ? d.exist : d.exists;
+        return ex === true || ex === 'true' || ex === 1 || ex === '1' ? 'ready' : 'gone';
+    } catch (e) { return 'unknown'; }
+}
+
+// finds a file of this account by its name (the name we sent with the link)
+async function vkFindByName(user, name) {
+    const want = vkName(name);
+    if (!want) return null;
+    const seen = new Set();
+    let pages = 1;
+    try {
+        for (let n = 0, page = 1; n < 6 && page >= 1 && page <= pages; n++) {
+            if (seen.has(page)) break;
+            seen.add(page);
+            const r = await vkPost(`${VK_API}/list-files`, { user, page }, 10000);
+            if (!r.ok || !Array.isArray(r.data.files)) return null;
+            const hit = r.data.files.filter((f) => f && f.hash && vkName(f.name) === want);
+            if (hit.length) return String(hit.sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0].hash);
+            pages = Number(r.data.maxPages) || 1;
+            // first pages, then the last ones (the list may start with the oldest files)
+            page = n < 2 ? page + 1 : (n === 2 ? pages : page - 1);
+        }
+    } catch (e) { /* no answer */ }
+    return null;
+}
+
+export async function ensureVikingFile(key, { have, force, look, title, attempts }) {
+    if (have && !force) {
+        const st = await vkCheck(have);
+        if (st === 'ready' || st === 'unknown') return { state: st === 'unknown' ? 'pending' : st, code: have, kept: true };
+        // gone -> a fresh copy below
+    }
+    if (!force) {
+        const found = await vkFindByName(key, title); // a copy of this name is already there (also what a slow upload leaves behind)
+        if (found) return { state: 'ready', code: found, adopted: true };
+    }
+    if (look) return { state: 'pending', note: 'VikingFile is still saving it (the site looks again by itself)' };
+    let last = { state: 'failed', error: 'No source link for this file' };
+    for (let i = 0; i < attempts.length; i++) {
+        let server = '';
+        try {
+            const g = await call(`${VK_API}/get-server`, { method: 'GET', headers: { Accept: 'application/json' } }, 10000);
+            server = g.ok && g.data && g.data.server ? String(g.data.server) : '';
+            if (!server) { last = { state: 'failed', error: 'VikingFile: no upload server (' + why(g) + ')', retryable: true }; continue; }
+        } catch (e) { last = { state: 'failed', error: 'VikingFile: ' + net(e), retryable: true }; continue; }
+        try {
+            const r = await vkPost(server, { link: attempts[i].url, user: key, name: String(title || '').slice(0, 250) }, 38000 * SCALE);
+            const hash = r.data && (r.data.hash || (r.data.url && String(r.data.url).split('/').filter(Boolean).pop()));
+            if (hash) return { state: 'ready', code: String(hash), via: attempts[i].via };
+            const bad = r.status === 401 || r.status === 403;
+            last = { state: 'failed', error: 'VikingFile: ' + (bad ? 'refused the user hash (' + why(r) + ')' : (r.data.error && typeof r.data.error === 'string' ? r.data.error.slice(0, 140) : why(r))), retryable: !bad };
+            if (bad) return last;
+        } catch (e) {
+            // no answer in time = VikingFile is most likely still saving the file: never send it again, the site looks by name
+            if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return { state: 'pending', via: attempts[i].via, note: 'VikingFile is still saving it (the site looks again by itself)' };
+            last = { state: 'failed', error: 'VikingFile: ' + net(e), retryable: true };
+        }
+    }
+    return last;
+}
+
 // the Repair check: 'ok' | 'dead' | 'pending' | 'unknown'
 export async function checkDirectHost(server, key, code, title) {
-    const st = server === 'filesunny' ? await fileSunnyStatus(key, code, title) : await todayFilesStatus(key, code);
+    const st = server === 'filesunny' ? await fileSunnyStatus(key, code, title)
+        : server === 'dropload' ? await dropStatus(key, code)
+            : server === 'vikingfile' ? await vkCheck(code)
+                : await todayFilesStatus(key, code);
     if (st === 'ready') return 'ok';
     if (st === 'gone' || st === 'failed') return 'dead';
     if (st === 'pending') return 'pending';

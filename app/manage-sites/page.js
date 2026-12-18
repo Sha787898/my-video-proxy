@@ -19,7 +19,7 @@ const NODE_TYPE = {
     dropload: 'stream', ruby: 'stream', byse: 'stream', vidara: 'stream', vidshared: 'stream', streamp2p: 'stream', player4me: 'stream',
     upnshare: 'stream', rpmshare: 'stream', streamtape: 'stream', filesunny: 'stream', todayfiles: 'stream',
     gcloud: 'download', pixeldrain: 'download', vikingfile: 'download', gofile: 'download', sendnow: 'download',
-    mixdrop: 'download', buzzheavier: 'download', mega: 'download', filepress: 'download',
+    mixdrop: 'download', buzzheavier: 'download', mega: 'download', filepress: 'download', pdlink: 'download',
 };
 
 const CONFIG_KEY = 'player_config'; // the same JSON the player pages read (it also holds the server order, default player and Direct switch)
@@ -29,7 +29,7 @@ const DEFAULT_NODES = [
     { id: 'abyss', name: 'Abyss.to / LoadMyFile', limit: 'Unlimited', status: 'ONLINE', active: true, key: '', customDomain: '' },
     { id: 'gcloud', name: 'Google Cloud Drive', limit: '15 GB', status: 'ONLINE', active: true, key: '', customDomain: '' },
     { id: 'pixeldrain', name: 'Pixeldrain', limit: '10 GB', status: 'ONLINE', active: true, key: '', customDomain: '', pdlink: true },
-    { id: 'vikingfile', name: 'VikingFile', limit: '100 GB', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true },
+    { id: 'vikingfile', name: 'VikingFile', limit: '100 GB', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true, optionalKey: true, keyLabel: 'User hash' },
     { id: 'gofile', name: 'GoFile', limit: '500 GB', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true },
     { id: 'voe', name: 'VOE.sx', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'sendnow', name: 'Send.now', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
@@ -42,6 +42,8 @@ const DEFAULT_NODES = [
     { id: 'mixdrop', name: 'MixDrop', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', email: '', extraField: 'email', extraLabel: 'Email' },
     { id: 'buzzheavier', name: 'BuzzHeavier', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true },
     { id: 'mega', name: 'MEGA', limit: '20 GB', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true },
+    // PDLink share page (one link for GoFile / Pixeldrain / VikingFile / BuzzHeavier / MEGA): its domain can be changed here, every old file follows
+    { id: 'pdlink', name: 'PDLink', limit: 'Unlimited', status: 'ONLINE', active: true, key: '', customDomain: '', pdlink: true, pdlinkBox: true },
     { id: 'vidara', name: 'Vidara', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'vidshared', name: 'VidShared', limit: 'Unlimited', status: 'ONLINE', active: true, key: '', customDomain: '', playerLink: true, dlDomain: '' },
     { id: 'filepress', name: 'Filepress', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
@@ -246,7 +248,7 @@ export default function ManageSitesPage() {
                             </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                            <span className="ms-badge ms-badge-green"><span className="ms-pulse-dot" /> {nodes.filter(n => n.active).length} active</span>
+                            <span className="ms-badge ms-badge-green"><span className="ms-pulse-dot" /> {nodes.filter(n => n.active && !n.pdlinkBox).length} active</span>
                             <span className="ms-badge">{nodes.length} total</span>
                         </div>
                     </section>
@@ -315,10 +317,10 @@ export default function ManageSitesPage() {
                                             <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                                                 <span className={`ms-badge ${type === 'download' ? 'ms-badge-amber' : 'ms-badge-blue'}`}>{type}</span>
                                                 <span className="ms-badge">Limit {node.limit}</span>
-                                                <span className={`ms-badge ${node.active ? 'ms-badge-green' : ''}`}>{node.active ? 'Active' : 'Off'}</span>
+                                                <span className={`ms-badge ${node.active ? 'ms-badge-green' : ''}`}>{node.pdlinkBox ? 'Share page' : node.active ? 'Active' : 'Off'}</span>
                                             </div>
                                         </div>
-                                        <button
+                                        {!node.pdlinkBox && <button
                                             type="button"
                                             role="switch"
                                             aria-checked={node.active}
@@ -331,7 +333,7 @@ export default function ManageSitesPage() {
                                             <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
                                                 node.active ? 'translate-x-5' : 'translate-x-0'
                                             }`} />
-                                        </button>
+                                        </button>}
                                     </div>
 
                                     {node.customDomain && (
@@ -342,18 +344,19 @@ export default function ManageSitesPage() {
                                     )}
 
                                     <div className="flex flex-col gap-2 mt-auto">
-                                        {node.pdlink ? (
+                                        {node.pdlink && !(node.optionalKey && node.key) ? (
                                             <div className="ms-alert ms-alert-blue !py-2.5 !text-xs items-center">
                                                 <IconLink size={15} className="shrink-0" />
-                                                <span>via PDLink (no key needed)</span>
+                                                <span>{node.pdlinkBox ? 'One share page for GoFile, Pixeldrain, VikingFile, BuzzHeavier and MEGA. Switch those on/off in their own cards. Default domain: pdlk.site' : node.optionalKey ? 'via PDLink (add your own key below to upload directly)' : 'via PDLink (no key needed)'}</span>
                                             </div>
-                                        ) : (
+                                        ) : null}
+                                        {node.pdlink && !node.optionalKey ? null : (
                                             <button
                                                 type="button"
                                                 onClick={() => handleOpenModal(node, 'key')}
                                                 className={`ms-btn ms-btn-sm ms-btn-block justify-between ${node.key ? 'ms-btn-ghost' : 'ms-btn-soft'}`}
                                             >
-                                                <span className="flex items-center gap-2"><IconKey size={15} /> {node.key ? 'API key set' : 'Add API key'}</span>
+                                                <span className="flex items-center gap-2"><IconKey size={15} /> {node.key ? (node.keyLabel ? `${node.keyLabel} set (direct upload)` : 'API key set') : (node.keyLabel ? `Add ${node.keyLabel} (optional)` : 'Add API key')}</span>
                                                 {node.key ? <IconPencil size={14} /> : <IconPlus size={14} />}
                                             </button>
                                         )}
@@ -402,7 +405,7 @@ export default function ManageSitesPage() {
                         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
                             <div className="min-w-0">
                                 <h3 className="text-sm font-bold text-white">
-                                    {activeModal.type === 'key' ? 'Set API key' : activeModal.type === 'email' ? `Set ${activeModal.node.extraLabel}` : activeModal.type === 'dldomain' ? 'Set download link' : activeModal.node.playerLink ? 'Set player link' : 'Set custom domain'}
+                                    {activeModal.type === 'key' ? (activeModal.node.keyLabel ? `Set ${activeModal.node.keyLabel}` : 'Set API key') : activeModal.type === 'email' ? `Set ${activeModal.node.extraLabel}` : activeModal.type === 'dldomain' ? 'Set download link' : activeModal.node.playerLink ? 'Set player link' : 'Set custom domain'}
                                 </h3>
                                 <p className="text-xs text-blue-400 mt-0.5 truncate">{activeModal.node.name}</p>
                             </div>
@@ -413,14 +416,14 @@ export default function ManageSitesPage() {
 
                         <div>
                             <label className="ms-label" htmlFor="node-input">
-                                {activeModal.type === 'key' ? 'API key / token' : activeModal.type === 'email' ? activeModal.node.extraLabel : activeModal.type === 'dldomain' ? 'Download page link (base, or with {code} where the Play ID goes)' : activeModal.node.playerLink ? 'Player link (base, or with {code} where the Play ID goes)' : 'Custom proxy / mirror domain'}
+                                {activeModal.type === 'key' ? (activeModal.node.keyLabel ? `${activeModal.node.keyLabel} (VikingFile > Account; empty = keep using PDLink)` : 'API key / token') : activeModal.type === 'email' ? activeModal.node.extraLabel : activeModal.type === 'dldomain' ? 'Download page link (base, or with {code} where the Play ID goes)' : activeModal.node.playerLink ? 'Player link (base, or with {code} where the Play ID goes)' : activeModal.node.pdlinkBox ? 'PDLink domain (e.g. https://pdlink.xyz, or with {code} where the share ID goes; empty = default)' : 'Custom proxy / mirror domain'}
                             </label>
                             <div className="relative">
                                 <input
                                     id="node-input"
                                     type={activeModal.type === 'key' && !showSecret ? 'password' : 'text'}
                                     autoComplete="off"
-                                    placeholder={activeModal.type === 'key' ? 'Paste API key here...' : activeModal.type === 'email' ? (activeModal.node.extraField === 'login' ? 'Account login / username' : 'you@example.com') : activeModal.type === 'dldomain' ? 'https://your-site.com/d   (or with {code})' : activeModal.node.playerLink ? 'https://your-player.com/e   (or with {code})' : 'https://cdn.yourdomain.com'}
+                                    placeholder={activeModal.type === 'key' ? 'Paste API key here...' : activeModal.type === 'email' ? (activeModal.node.extraField === 'login' ? 'Account login / username' : 'you@example.com') : activeModal.type === 'dldomain' ? 'https://your-site.com/d   (or with {code})' : activeModal.node.playerLink ? 'https://your-player.com/e   (or with {code})' : activeModal.node.pdlinkBox ? 'https://pdlink.xyz' : 'https://cdn.yourdomain.com'}
                                     value={inputValue}
                                     onChange={(e) => setInputValue(e.target.value)}
                                     className={`ms-input ${activeModal.type === 'key' ? 'pr-12' : ''}`}

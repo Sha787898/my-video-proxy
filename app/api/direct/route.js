@@ -2,13 +2,13 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { parseProfiles } from '../../utils/profiles';
 import { SERVERS, DIRECT_HOSTS } from '../../utils/mirrors';
-import { ensureFileSunny, ensureTodayFiles, fastBase } from '../../utils/directHosts';
+import { ensureFileSunny, ensureTodayFiles, ensureDropLoad, ensureVikingFile, fastBase } from '../../utils/directHosts';
 
-// FileSunny + TodayFiles mirrors. The host downloads the video itself from a link we give it, so nothing passes through Vercel:
+// FileSunny + TodayFiles + DropLoad + VikingFile mirrors. The host downloads the video itself from a link we give it, so nothing passes through Vercel:
 //   1st choice: your fast Worker link  (<fast Worker>/d/<file id>/<name>  - Server B, no Drive quota; address from DL_WORKER_URL or NEXT_PUBLIC_DL_BASE)
 //   backup    : the direct Google Drive link
 // Settings (Manage Sites > the server's card): API key (+ custom domain, used when the page is shown).
-// Called from the background queue, Check & repair and the file page: POST { fileId, server, profile, force }
+// Called from the background queue, Check & repair and the file page: POST { fileId, server, profile, force, look }   (look = only look for a copy, never send the link again)
 //   -> { skipped: true, reason }                         nothing to do (no key / switched off / not in the profile)
 //   -> { ok: true, state: 'ready' | 'pending', saved }   saved = the Play ID is now stored on the file
 //   -> { ok: false, state: 'failed', error }
@@ -61,8 +61,8 @@ export async function POST(request) {
         if (did) attempts.push({ via: 'drive', url: `https://drive.usercontent.google.com/download?id=${did}&export=download&confirm=t` });
         if (!attempts.length && !cur) return NextResponse.json({ error: 'No source link for this file' }, { status: 400 });
 
-        const run = server === 'filesunny' ? ensureFileSunny : ensureTodayFiles;
-        const result = await run(key, { have: cur ? String(cur.code) : '', force: !!body.force, title, attempts, idem: file.id });
+        const run = { filesunny: ensureFileSunny, todayfiles: ensureTodayFiles, dropload: ensureDropLoad, vikingfile: ensureVikingFile }[server];
+        const result = await run(key, { have: cur ? String(cur.code) : '', force: !!body.force, look: !!body.look, title, attempts, idem: file.id });
 
         // the Play ID is kept like every other server's code (the domain is added when the page is shown)
         if (result.code && result.state !== 'failed') {
