@@ -2,7 +2,7 @@
 
 import { use, Suspense, useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import { resolveMirrors, sortByOrder, DIRECT_HOSTS } from '../../utils/mirrors';
+import { resolveMirrors, sortByOrder, DIRECT_HOSTS, SERVERS } from '../../utils/mirrors';
 import { embedBase } from '../../utils/embedOrigin';
 import { parseConfig, resolvePrefs, readOverrides, saveOverrides, isLocked, themeVars, THEMES, BGS, BRANDS } from '../../utils/playerConfig';
 import { Bg3D, BrandMark } from '../../components/Bg3D';
@@ -662,8 +662,10 @@ function FileDownloadContent({ params }) {
     }, [id]);
 
     const mirrors = resolveMirrors(file?.mirrors, file?.domains).filter((m) => m.url);
-    // VidShared plays inside the player already, so only its download link is listed (no second "stream" row)
-    const listed = sortByOrder(mirrors.filter((m) => m.id !== 'vidshared'), cfgObj.order);
+    // VidShared, FileSunny and TodayFiles play inside the player already, so only ONE download row is listed for each of them (no second "stream" row);
+    // the row is named after the server (the badge says Download)
+    const dlOnly = new Set(['vidshared', ...Object.keys(SERVERS).filter((k) => SERVERS[k].dl && mirrors.some((x) => x.id === `${k}_dl`))]);
+    const listed = sortByOrder(mirrors.filter((m) => !dlOnly.has(m.id)), cfgObj.order).map((m) => (/^(filesunny|todayfiles)_dl$/.test(m.id) ? { ...m, name: m.name.replace(/ \(download\)$/, '') } : m));
     const best = listed.find((m) => m.type === 'download') || listed.find((m) => m.type === 'stream');
     const hasPlayer = mirrors.some((m) => m.embed);
     const q = parseQuality(file?.name);

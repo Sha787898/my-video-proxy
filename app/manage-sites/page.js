@@ -28,9 +28,9 @@ const DEFAULT_NODES = [
     { id: 'vidmoly', name: 'Vidmoly.me', limit: 'Unlimited', status: 'ONLINE', active: true, key: '', customDomain: '' },
     { id: 'abyss', name: 'Abyss.to / LoadMyFile', limit: 'Unlimited', status: 'ONLINE', active: true, key: '', customDomain: '' },
     { id: 'gcloud', name: 'Google Cloud Drive', limit: '15 GB', status: 'ONLINE', active: true, key: '', customDomain: '' },
-    { id: 'pixeldrain', name: 'Pixeldrain', limit: '10 GB', status: 'ONLINE', active: true, key: '', customDomain: '', pdlink: true },
-    { id: 'vikingfile', name: 'VikingFile', limit: '100 GB', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true, optionalKey: true, keyLabel: 'User hash' },
-    { id: 'gofile', name: 'GoFile', limit: '500 GB', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true },
+    { id: 'pixeldrain', name: 'Pixeldrain', limit: '10 GB', status: 'ONLINE', active: true, key: '', customDomain: '', pdlink: true, optionalKey: true, keyOnly: true, keyLabel: 'API key', keyHelp: 'Pixeldrain > User > API keys' },
+    { id: 'vikingfile', name: 'VikingFile', limit: '100 GB', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true, optionalKey: true, keyLabel: 'User hash', keyHelp: 'VikingFile > Account' },
+    { id: 'gofile', name: 'GoFile', limit: '500 GB', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true, optionalKey: true, keyOnly: true, keyLabel: 'API key', keyHelp: 'GoFile > My Profile > API token' },
     { id: 'voe', name: 'VOE.sx', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'sendnow', name: 'Send.now', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'streamhg', name: 'StreamHG', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
@@ -52,8 +52,8 @@ const DEFAULT_NODES = [
     { id: 'upnshare', name: 'UpnShare', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'rpmshare', name: 'RPMShare', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'streamtape', name: 'Streamtape', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', email: '', extraField: 'login', extraLabel: 'Login' },
-    { id: 'filesunny', name: 'FileSunny', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
-    { id: 'todayfiles', name: 'TodayFiles', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' }
+    { id: 'filesunny', name: 'FileSunny', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', dlLink: true, dlDomain: '' },
+    { id: 'todayfiles', name: 'TodayFiles', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', dlLink: true, dlDomain: '' }
 ];
 
 export default function ManageSitesPage() {
@@ -344,10 +344,10 @@ export default function ManageSitesPage() {
                                     )}
 
                                     <div className="flex flex-col gap-2 mt-auto">
-                                        {node.pdlink && !(node.optionalKey && node.key) ? (
+                                        {node.pdlink && !(node.optionalKey && node.key && !node.keyOnly) ? (
                                             <div className="ms-alert ms-alert-blue !py-2.5 !text-xs items-center">
                                                 <IconLink size={15} className="shrink-0" />
-                                                <span>{node.pdlinkBox ? 'One share page for GoFile, Pixeldrain, VikingFile, BuzzHeavier and MEGA. Switch those on/off in their own cards. Default domain: pdlk.site' : node.optionalKey ? 'via PDLink (add your own key below to upload directly)' : 'via PDLink (no key needed)'}</span>
+                                                <span>{node.pdlinkBox ? 'One share page for GoFile, Pixeldrain, VikingFile, BuzzHeavier and MEGA. Switch those on/off in their own cards. Default domain: pdlk.site' : node.keyOnly ? 'via PDLink (no key needed). You can also save your own key below; it is kept for the direct upload step and is not used yet' : node.optionalKey ? 'via PDLink (add your own key below to upload directly)' : 'via PDLink (no key needed)'}</span>
                                             </div>
                                         ) : null}
                                         {node.pdlink && !node.optionalKey ? null : (
@@ -356,7 +356,7 @@ export default function ManageSitesPage() {
                                                 onClick={() => handleOpenModal(node, 'key')}
                                                 className={`ms-btn ms-btn-sm ms-btn-block justify-between ${node.key ? 'ms-btn-ghost' : 'ms-btn-soft'}`}
                                             >
-                                                <span className="flex items-center gap-2"><IconKey size={15} /> {node.key ? (node.keyLabel ? `${node.keyLabel} set (direct upload)` : 'API key set') : (node.keyLabel ? `Add ${node.keyLabel} (optional)` : 'Add API key')}</span>
+                                                <span className="flex items-center gap-2"><IconKey size={15} /> {node.key ? (node.keyOnly ? `${node.keyLabel} saved` : node.keyLabel ? `${node.keyLabel} set (direct upload)` : 'API key set') : (node.keyLabel ? `Add ${node.keyLabel} (optional)` : 'Add API key')}</span>
                                                 {node.key ? <IconPencil size={14} /> : <IconPlus size={14} />}
                                             </button>
                                         )}
@@ -381,13 +381,13 @@ export default function ManageSitesPage() {
                                             <IconPencil size={14} />
                                         </button>
 
-                                        {node.playerLink && (
+                                        {(node.playerLink || node.dlLink) && (
                                             <button
                                                 type="button"
                                                 onClick={() => handleOpenModal(node, 'dldomain')}
                                                 className="ms-btn ms-btn-sm ms-btn-ghost ms-btn-block justify-between"
                                             >
-                                                <span className="flex items-center gap-2 min-w-0"><IconLink size={15} className="shrink-0" /> <span className="truncate">{node.dlDomain ? 'Edit download link' : 'Set download link (multi-quality)'}</span></span>
+                                                <span className="flex items-center gap-2 min-w-0"><IconLink size={15} className="shrink-0" /> <span className="truncate">{node.dlDomain ? 'Edit download link' : node.dlLink ? 'Set download link' : 'Set download link (multi-quality)'}</span></span>
                                                 <IconPencil size={14} className="shrink-0" />
                                             </button>
                                         )}
@@ -416,14 +416,14 @@ export default function ManageSitesPage() {
 
                         <div>
                             <label className="ms-label" htmlFor="node-input">
-                                {activeModal.type === 'key' ? (activeModal.node.keyLabel ? `${activeModal.node.keyLabel} (VikingFile > Account; empty = keep using PDLink)` : 'API key / token') : activeModal.type === 'email' ? activeModal.node.extraLabel : activeModal.type === 'dldomain' ? 'Download page link (base, or with {code} where the Play ID goes)' : activeModal.node.playerLink ? 'Player link (base, or with {code} where the Play ID goes)' : activeModal.node.pdlinkBox ? 'PDLink domain (e.g. https://pdlink.xyz, or with {code} where the share ID goes; empty = default)' : 'Custom proxy / mirror domain'}
+                                {activeModal.type === 'key' ? (activeModal.node.keyLabel ? `${activeModal.node.keyLabel} (${activeModal.node.keyHelp || 'your account'}; empty = keep using PDLink)` : 'API key / token') : activeModal.type === 'email' ? activeModal.node.extraLabel : activeModal.type === 'dldomain' ? (activeModal.node.dlLink ? 'Download link: use {code} where the file code goes, e.g. https://download.example.xyz/?v={code} (empty = the host\'s own /download/code page)' : 'Download page link (base, or with {code} where the Play ID goes)') : activeModal.node.playerLink ? 'Player link (base, or with {code} where the Play ID goes)' : activeModal.node.pdlinkBox ? 'PDLink domain (e.g. https://pdlink.xyz, or with {code} where the share ID goes; empty = default)' : 'Custom proxy / mirror domain'}
                             </label>
                             <div className="relative">
                                 <input
                                     id="node-input"
                                     type={activeModal.type === 'key' && !showSecret ? 'password' : 'text'}
                                     autoComplete="off"
-                                    placeholder={activeModal.type === 'key' ? 'Paste API key here...' : activeModal.type === 'email' ? (activeModal.node.extraField === 'login' ? 'Account login / username' : 'you@example.com') : activeModal.type === 'dldomain' ? 'https://your-site.com/d   (or with {code})' : activeModal.node.playerLink ? 'https://your-player.com/e   (or with {code})' : activeModal.node.pdlinkBox ? 'https://pdlink.xyz' : 'https://cdn.yourdomain.com'}
+                                    placeholder={activeModal.type === 'key' ? 'Paste API key here...' : activeModal.type === 'email' ? (activeModal.node.extraField === 'login' ? 'Account login / username' : 'you@example.com') : activeModal.type === 'dldomain' ? (activeModal.node.dlLink ? 'https://download.example.xyz/?v={code}' : 'https://your-site.com/d   (or with {code})') : activeModal.node.playerLink ? 'https://your-player.com/e   (or with {code})' : activeModal.node.pdlinkBox ? 'https://pdlink.xyz' : 'https://cdn.yourdomain.com'}
                                     value={inputValue}
                                     onChange={(e) => setInputValue(e.target.value)}
                                     className={`ms-input ${activeModal.type === 'key' ? 'pr-12' : ''}`}

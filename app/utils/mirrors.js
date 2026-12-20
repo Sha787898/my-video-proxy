@@ -129,9 +129,10 @@ export function resolveMirror(m, domains = {}) {
     if (m.id === 'pdlink') {
         // Manage Sites > PDLink > domain. "https://pdlink.xyz" -> https://pdlink.xyz/g/<id>;  with {code} in it the address is used as written (https://x.com/s/{code})
         const custom = normDomain(domains.pdlink_domain);
-        if (custom && custom.includes('{code}')) return { ...m, url: isUrl(code) ? code : custom.replace('{code}', encodeURIComponent(code)), embed: null };
-        const base = custom ? `${custom}/g/` : PDLINK_SHARE_BASE;
-        return { ...m, url: isUrl(code) ? code : `${base}${code}`, embed: null };
+        // PDLink may hand back the whole share link (https://old-domain/g/<id>): with your own domain set, the share ID inside it is moved to that domain, so every old file follows
+        const shareId = isUrl(code) ? ((code.match(/\/g\/([^/?#\s]+)/) || [])[1] || '') : code;
+        if (custom && shareId) return { ...m, url: custom.includes('{code}') ? custom.replace('{code}', encodeURIComponent(shareId)) : `${custom}/g/${shareId}`, embed: null };
+        return { ...m, url: isUrl(code) ? code : `${PDLINK_SHARE_BASE}${code}`, embed: null };
     }
 
     const cfg = SERVERS[m.id];
@@ -159,6 +160,18 @@ export function resolveMirror(m, domains = {}) {
     };
 }
 
+// The download link of FileSunny / TodayFiles. Manage Sites > Set download link:
+//   https://download.example.xyz/?v={code}   -> used as written          https://download.example.xyz/?v=   -> the code is added at the end
+//   https://download.example.xyz              -> https://download.example.xyz/?v=<code>      https://x.com/d  -> https://x.com/d/<code>
+export function dlLinkFrom(dl, rawCode) {
+    const code = encodeURIComponent(String(rawCode).trim());
+    if (dl.includes('{code}')) return dl.replace('{code}', code);
+    if (/[?&][\w.-]+=$/.test(dl)) return dl + code;
+    let path = '';
+    try { path = new URL(dl).pathname; } catch (e) { path = ''; }
+    return !path || path === '/' ? `${dl}/?v=${code}` : `${dl}/${code}`;
+}
+
 export function resolveMirrors(list, domains = {}) {
     const out = [];
     for (const m of Array.isArray(list) ? list : []) {
@@ -168,7 +181,9 @@ export function resolveMirrors(list, domains = {}) {
         const sc = m && SERVERS[m.id];
         if (sc && sc.dl && m.code && !isUrl(m.code) && !String(m.code).startsWith('Failed')) {
             const host = normDomain(domains[`${m.id}_domain`]) || sc.host || '';
-            if (host) out.push({ id: `${m.id}_dl`, name: `${sc.name} (download)`, type: 'download', code: m.code, url: `${host}${sc.dl.replace('{c}', String(m.code).trim())}`, embed: null });
+            const own = normDomain(domains[`${m.id}_dl_domain`]); // your own download page, e.g. https://download.example.xyz/?v={code}
+            const dlUrl = own ? dlLinkFrom(own, m.code) : (host ? `${host}${sc.dl.replace('{c}', String(m.code).trim())}` : '');
+            if (dlUrl) out.push({ id: `${m.id}_dl`, name: `${sc.name} (download)`, type: 'download', code: m.code, url: dlUrl, embed: null });
         }
         if (m && m.id === 'vidshared' && m.code && domains.vidshared_dl_domain) {
             const dl = normDomain(domains.vidshared_dl_domain);
