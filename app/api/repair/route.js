@@ -2,10 +2,13 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { parseProfiles } from '../../utils/profiles';
 import { SERVERS, DEFAULT_ACTIVE, PDLINK_SERVERS, KEY_MAP, DIRECT_HOSTS, resolveMirrors, domainsFromSettings } from '../../utils/mirrors';
-import { checkDirectHost } from '../../utils/directHosts';
+import { checkDirectHost, lookDirect, sourceAttempts } from '../../utils/directHosts';
+import { refKey, parseRef, saveMirrorCode, clearRef, setLearned } from '../../utils/directSave';
 
 // "Check & repair": looks at ONE file of the logged-in owner and says, server by server, whether its copy is really there.
-// It only READS (the repair itself reuses /api/upload and /api/vidshared, restricted to the servers that need it, so nothing is uploaded twice).
+// It only LOOKS at the hosts (the repair itself reuses /api/upload, /api/direct ... restricted to the servers that need it, so nothing is uploaded twice).
+// One exception: when FileSunny / TodayFiles / DropLoad / VikingFile already hold this file (still encoding, or finished after the queue stopped looking)
+// the Play ID is taken over right here, so the row never says "Not uploaded yet" for a file the host already has.
 // Answers contain only friendly words: no API keys, no host task ids, no raw error text.
 //
 // A new server needs no change here: it is picked up from utils/mirrors.js (SERVERS / DEFAULT_ACTIVE / KEY_MAP).
@@ -96,6 +99,22 @@ export async function POST(request) {
         const domains = domainsFromSettings(rows);
         const mirrors = (Array.isArray(file.mirrors) ? file.mirrors : []).filter((m) => m && m.id);
         const resolved = resolveMirrors(mirrors, domains);
+        const origin = new URL(request.url).origin;
+        const refOf = (id) => parseRef(get1(refKey(file.id, id)));
+        // what the host already has for this file (nothing is sent). Takes over a Play ID that is ready (or already usable while the host encodes).
+        const lookAt = async (id, dk, haveCode) => {
+            try {
+                const { title, attempts } = sourceAttempts(file, origin);
+                const ref = refOf(id), idmap = get1(`${id}_idmap`);
+                const res = await lookDirect(id, dk, { have: haveCode, title, attempts, idem: file.id, ref, idmap });
+                if (res.learned) await setLearned(supabase, u.user.id, id, res.learned, idmap);
+                if (res.code && res.state !== 'failed' && !res.kept) {
+                    if (String(res.code) !== String(haveCode || '')) { const sv = await saveMirrorCode(supabase, file, id, res.code); if (!sv.saved) return { state: 'unknown' }; }
+                    if (res.state === 'ready' && !res.early && ref) await clearRef(supabase, u.user.id, file.id, id);
+                }
+                return res;
+            } catch (e) { return { state: 'unknown' }; }
+        };
 
         // a file uploaded with a profile is only expected on that profile's servers
         const wantProf = typeof body.profile === 'string' && body.profile !== 'file' ? body.profile.slice(0, 12) : file.profile; // 'file' = the profile the file was uploaded with
@@ -134,6 +153,17 @@ export async function POST(request) {
             if (!have) {
                 if (!on) continue;
                 if (id !== 'vidshared' && !hasKey(id)) { add({ id, name, type, state: 'nokey', note: 'Add the API key in Manage Sites', fix: false }); continue; }
+                if (DIRECT_HOSTS.includes(id)) {
+                    // the host may already have it (still downloading / encoding, or finished after the background stopped looking)
+                    add({ id, name, type, state: 'checking', note: '', fix: true }, async (r) => {
+                        const res = await lookAt(id, get1(`${id}_api_key`), '');
+                        if (res.state === 'ready') { r.state = 'ok'; r.note = 'Ready (found on the host and added)'; r.fix = false; }
+                        else if (res.state === 'pending') { r.state = 'pending'; r.note = res.note || `${name} is still preparing it`; r.fix = false; }
+                        else if (res.state === 'failed') { r.state = 'dead'; r.note = String(res.error || `${name} could not download it`).slice(0, 200); r.fix = res.retryable !== false; }
+                        else { r.state = 'missing'; r.note = 'Not uploaded yet'; r.fix = true; }
+                    });
+                    continue;
+                }
                 add({ id, name, type, state: 'missing', note: 'Not uploaded yet', fix: true });
                 continue;
             }
@@ -143,6 +173,11 @@ export async function POST(request) {
                 const dk = get1(`${id}_api_key`);
                 if (!dk) { add({ id, name, type, state: 'ok', note: 'Link saved', fix: false }); continue; }
                 add({ id, name, type, state: 'checking', note: '', fix: true }, async (r) => {
+                    // a Play ID that was taken while the host was still encoding is confirmed (or corrected) here
+                    if (refOf(id)) {
+                        const res = await lookAt(id, dk, String(have.code));
+                        if (res.state === 'ready' && !res.kept) { r.state = 'ok'; r.note = 'Ready'; r.fix = false; return; }
+                    }
                     const s = await checkDirectHost(id, dk, have.code, file.name);
                     r.state = s === 'unknown' ? 'ok' : s;
                     r.note = s === 'dead' ? `${name} no longer has this video` : s === 'pending' ? `${name} is still preparing it` : s === 'unknown' ? 'Link saved (host did not answer the check)' : 'Ready';

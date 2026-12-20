@@ -106,6 +106,11 @@ async function fsStatusV2(key, code, title) {
             if (g.status === 404 || g.status === 410) return 'gone';
             return g.ok ? fsVideoState(g.data) : 'unknown';
         }
+        if (/^[a-z0-9]{3,12}$/i.test(code)) { // a Play ID that was taken from the video id while FileSunny was still preparing it
+            const g = await fs2('/videos/vid_' + code.toLowerCase(), key);
+            if (g.status === 401) return 'auth';
+            if (g.ok && (fsPlayCode(g.data) === code || fsVideoState(g.data) !== 'ready')) return fsVideoState(g.data);
+        }
         const q = String(title || '').trim().slice(0, 100);
         if (!q) return 'unknown';
         let cursor = '';
@@ -123,35 +128,43 @@ async function fsStatusV2(key, code, title) {
     } catch (e) { return 'unknown'; }
 }
 
-async function fsV2Wait(key, id, waitMs, soft) {
+// one look at a video we already created (never sends anything). State: ready | pending | failed | gone | nocode
+//   idmap === 'same' (learned from an earlier finished video: the Play ID is the video id without "vid_") lets the Play ID be taken while the video is still preparing
+const fsLearn = (id, code) => (/^vid_/.test(String(id)) ? (String(id).slice(4) === String(code) ? 'same' : 'diff') : '');
+async function fsLookRef(key, id, idmap) {
+    const g = await fs2('/videos/' + encodeURIComponent(id), key).catch((e) => ({ ok: false, status: 0, data: {}, e }));
+    if (g.status === 401) return { state: 'failed', auth: true, error: BAD_FS_KEY, retryable: false };
+    if (g.status === 404 || g.status === 410) return { state: 'gone', ref: id };
+    if (!g.ok) return { state: 'pending', ref: id, note: `FileSunny accepted the link (${id}) but its status check failed: ${g.status ? why(g) : 'no answer'}` };
+    const v = g.data, st = fsVideoState(v);
+    if (st === 'ready') {
+        const code = fsPlayCode(v);
+        if (code) return { state: 'ready', code, ref: id, play: v.playback && v.playback.url ? String(v.playback.url) : '', learned: fsLearn(id, code) };
+        return { state: 'nocode', ref: id, note: 'FileSunny has the video but gave no player link (playback is empty). Open your FileSunny dashboard, set up the live player, then try again' };
+    }
+    if (st === 'failed') return { state: 'failed', ref: id, retryable: true, error: String(v.status).toLowerCase() === 'disabled' ? 'FileSunny disabled this video' : 'FileSunny could not download this link' };
+    const out = { state: 'pending', ref: id, note: `FileSunny is preparing it${fsProgress(v)}` };
+    if (idmap === 'same' && /^vid_[a-z0-9]+$/i.test(id)) { out.code = String(id).slice(4); out.early = true; } // the link works as soon as FileSunny is done: no need to wait for the encoding
+    return out;
+}
+
+async function fsV2Wait(key, id, waitMs, soft, idmap) {
     const end = Date.now() + waitMs * SCALE;
-    let last = null, bad = '';
+    let r;
     while (true) {
-        const g = await fs2('/videos/' + encodeURIComponent(id), key).catch((e) => ({ ok: false, status: 0, data: {}, e }));
-        if (g.status === 401) return { state: 'failed', auth: true, error: BAD_FS_KEY, retryable: false };
-        if (g.ok) {
-            last = g.data; bad = '';
-            const st = fsVideoState(last);
-            if (st === 'ready') {
-                let code = fsPlayCode(last);
-                for (let i = 0; i < 2 && !code; i++) { // the player link can appear a moment after "ready"
-                    await sleep(2500);
-                    const g2 = await fs2('/videos/' + encodeURIComponent(id), key).catch(() => null);
-                    if (g2 && g2.ok) { last = g2.data; code = fsPlayCode(last); }
-                }
-                if (code) return { state: 'ready', code, ref: id, play: last.playback && last.playback.url ? String(last.playback.url) : '' };
-                return { state: 'failed', ref: id, retryable: false, error: 'FileSunny has the video but gave no player link (playback is empty). Open your FileSunny dashboard, set up the live player, then try again' };
-            }
-            if (st === 'failed' && !soft) return { state: 'failed', ref: id, retryable: true, error: String(last.status).toLowerCase() === 'disabled' ? 'FileSunny disabled this video' : 'FileSunny could not download this link' };
-        } else bad = g.status ? why(g) : 'no answer';
+        r = await fsLookRef(key, id, idmap);
+        if (r.state === 'ready' || r.auth) return r;
+        if (r.state === 'failed' && !soft) return r;
         if (Date.now() >= end) break;
         await sleep(3000);
     }
-    const note = last ? (fsVideoState(last) === 'failed' ? 'FileSunny has not confirmed the import yet (it may still finish by itself)' : `FileSunny is still downloading it${fsProgress(last)}`) : `FileSunny accepted the link (${id}) but its status check failed: ${bad || 'no answer'}`;
-    return { state: 'pending', ref: id, note };
+    if (r.state === 'nocode') return waitMs >= 6000 ? { state: 'failed', ref: id, retryable: false, error: r.note } : { state: 'pending', ref: id, note: r.note };
+    if (r.state === 'failed') return { state: 'pending', ref: id, note: 'FileSunny has not confirmed the import yet (it may still finish by itself)' };
+    if (r.state === 'gone') return { state: 'pending', ref: id, note: `FileSunny accepted the link (${id}) but cannot find it again yet` };
+    return r;
 }
 
-async function fsV2Import(key, url, title, waitMs, idemBase, force) {
+async function fsV2Import(key, url, title, waitMs, idemBase, force, idmap) {
     const body = JSON.stringify({ title: String(title || '').slice(0, 200) || 'Untitled', url });
     const send = async (k) => {
         let r = await fs2('/videos', key, { method: 'POST', headers: { 'Idempotency-Key': k }, body }, 30000);
@@ -170,7 +183,7 @@ async function fsV2Import(key, url, title, waitMs, idemBase, force) {
         if (r.status === 429) return { state: 'failed', error: 'FileSunny: ' + why(r) + (r.retryAfter ? ` (try again in ${r.retryAfter}s)` : ''), retryable: true };
         if (!id) return { state: 'failed', error: 'FileSunny: ' + why(r), retryable: r.status === 0 || r.status === 409 || r.status >= 500 };
         const soft = r.status === 503; // "not confirmed": the import may still be running, so never send the link again, only look
-        const w = await fsV2Wait(key, id, waitMs, soft);
+        const w = await fsV2Wait(key, id, waitMs, soft, idmap);
         const age = Date.now() - (Date.parse(r.data.created_at) || Date.now());
         if (w.state === 'failed' && w.retryable !== false && !w.auth && r.replayed && !soft && round === 0 && age > 15 * 60 * 1000) {
             k = `${idemBase}-r${Math.floor(Date.now() / 900000)}`; // the earlier copy failed a while ago: make a fresh one
@@ -227,24 +240,37 @@ export async function fileSunnyStatus(key, code, title) {
     return 'unknown';
 }
 
-async function fileSunnyFetch(key, url, title, waitMs, idem, force) {
+async function fileSunnyFetch(key, url, title, waitMs, idem, force, idmap) {
     for (const v of fsOrder(key)) {
-        const r = v === 'v2' ? await fsV2Import(key, url, title, waitMs, 'ms-' + hash(`${idem}|${url}|${title}`), force) : await fsV1Fetch(key, url, title, waitMs);
+        const r = v === 'v2' ? await fsV2Import(key, url, title, waitMs, 'ms-' + hash(`${idem}|${url}|${title}`), force, idmap) : await fsV1Fetch(key, url, title, waitMs);
         if (!r.auth) return r;
     }
     return { state: 'failed', error: BAD_FS_KEY, retryable: false };
 }
 
+// The video is created and the call returns at once: the host keeps downloading + encoding by itself and the site looks again later by the saved ref
+// (the "vid_.." id). It never waits for the encoding.
+//   ref   = the video id we got when the link was sent      look = only look, never send      wait = how long to wait for "ready" after sending (ms)
+//   idmap = 'same' | 'diff' | '' (learned: is the Play ID the video id without "vid_")
 // attempts = [{ via, url }]: fast Worker link first, Drive link as the backup
-export async function ensureFileSunny(key, { have, force, title, attempts, idem }) {
+export async function ensureFileSunny(key, { have, force, look, title, attempts, idem, ref, idmap, wait }) {
+    const W = Number.isFinite(Number(wait)) ? Number(wait) : 8000;
+    if (ref && !force) {
+        const r = await fsV2Wait(key, ref, 0, false, idmap);
+        if (r.auth) return r;
+        if (r.state === 'ready' || r.state === 'pending') return r;
+        if (look && r.state === 'failed') return r;
+        // gone / failed -> the copy we hold below, else a fresh one
+    }
     if (have && !force) {
         const st = await fileSunnyStatus(key, have, title);
         if (st === 'ready' || st === 'pending' || st === 'unknown') return { state: st === 'unknown' ? 'pending' : st, code: have, kept: true };
         // gone / failed -> a fresh copy below
     }
+    if (look) return { state: 'none' };
     let last = { state: 'failed', error: 'No source link for this file' };
     for (let i = 0; i < attempts.length; i++) {
-        last = await fileSunnyFetch(key, attempts[i].url, title, i === 0 && attempts.length > 1 ? 20000 : 28000, idem || title, !!force);
+        last = await fileSunnyFetch(key, attempts[i].url, title, W, idem || title, !!force, idmap);
         last.via = attempts[i].via;
         if (last.state !== 'failed') return last;
         if (last.retryable === false) return last;
@@ -304,47 +330,95 @@ async function tfFindUpload(key, url) {
     return null;
 }
 
-async function tfWait(key, id, waitMs) {
+// the video id of a url-upload answer (the host may name it video_id, video.id, or only give the player address)
+function tfVideoId(o) {
+    if (!o || typeof o !== 'object') return '';
+    for (const v of [o.video_id, o.videoId, o.video_code, o.video && typeof o.video === 'object' ? o.video.id : o.video]) if (v && typeof v === 'string') return v;
+    const pu = o.player_url || (o.video && o.video.player_url) || (o.playback && o.playback.player_url) || '';
+    if (pu) {
+        try { const parts = new URL(String(pu), 'https://x.invalid').pathname.split('/').filter((x) => x && x.toLowerCase() !== 'download'); if (parts.length) return decodeURIComponent(parts[parts.length - 1]); } catch (e) { /* none */ }
+    }
+    return '';
+}
+const tfTime = (v) => Date.parse(String((v && (v.created_at || v.createdAt)) || '')) || 0;
+
+// While the host is still "fetching" our link its dashboard may already show the video (encoding in progress). The video list tells: a video with our title
+// that appeared after the upload began and is "processing" or "ready" is this file's copy. (If the host does not list it yet, nothing is taken.)
+async function tfPeek(key, title, sinceMs) {
+    const q = String(title || '').trim().slice(0, 100);
+    if (!q) return null;
+    try {
+        const r = await tf(`/videos?limit=20&q=${encodeURIComponent(q)}`, key);
+        if (!r.ok) return null;
+        const list = Array.isArray(r.data.data) ? r.data.data : (Array.isArray(r.data.items) ? r.data.items : (Array.isArray(r.data) ? r.data : []));
+        const want = vNames(title);
+        const from = Number(sinceMs || 0) - 60 * 1000;
+        const hits = list.filter((v) => v && v.id && /^(processing|ready)$/i.test(String(v.status || '')) && !v.disabled_by_moderation && vNames(v.title || v.name).some((t) => want.includes(t)) && (!sinceMs || tfTime(v) >= from));
+        if (!hits.length) return null;
+        hits.sort((x, y) => tfTime(y) - tfTime(x));
+        return { id: String(hits[0].id), status: String(hits[0].status).toLowerCase() };
+    } catch (e) { return null; }
+}
+
+// waitMs = 0 -> exactly one look
+async function tfWait(key, id, waitMs, opt = {}) {
     const end = Date.now() + waitMs * SCALE;
     let last = null, bad = '';
     while (true) {
         const r = await tf('/url-uploads/' + encodeURIComponent(id), key).catch(() => ({ ok: false, status: 0, data: {} }));
+        if (r.status === 401 || r.status === 403) return { state: 'failed', auth: true, ref: id, retryable: false, error: 'TodayFiles refused the API key (' + why(r) + '). Manage Sites > TodayFiles > API key' };
+        if (r.status === 404 || r.status === 410) return { state: 'gone', ref: id, note: `TodayFiles accepted the link (upload ${id}) but its status check failed: ${why(r)}` };
         if (r.ok) {
             last = tfUpload(r.data); bad = '';
             const st = String(last.status || '').toLowerCase();
-            if (st === 'ready' && last.video_id) return { state: 'ready', code: String(last.video_id), ref: id };
+            const vid = tfVideoId(last);
+            if (st === 'ready' && vid) return { state: 'ready', code: vid, ref: id };
             if (st === 'failed') return { state: 'failed', ref: id, error: 'TodayFiles could not download this link' + (last.failure ? ': ' + text(last.failure.message || last.failure.code || last.failure).slice(0, 120) : ''), retryable: last.can_retry !== false };
+            // still downloading / encoding: is the video already there?
+            const pk = opt.title ? await tfPeek(key, opt.title, opt.since || tfTime(last)) : null;
+            if (pk) return { state: pk.status === 'ready' ? 'ready' : 'pending', code: pk.id, ref: id, early: pk.status !== 'ready', note: 'TodayFiles is encoding it' };
         } else bad = r.status ? why(r) : 'no answer';
         if (Date.now() >= end) break;
         await sleep(3000);
     }
     const st = last ? String(last.status || '').toLowerCase() : '';
+    const pct = last && Number.isFinite(Number(last.progress)) && Number(last.progress) > 0 ? ` (${Math.round(Number(last.progress) <= 1 ? Number(last.progress) * 100 : Number(last.progress))}%)` : '';
     const note = !last ? `TodayFiles accepted the link (upload ${id}) but its status check failed: ${bad || 'no answer'}`
         : st === 'ready' ? `TodayFiles says upload ${id} is ready but gave no video id yet`
-            : `TodayFiles is still downloading it (upload ${id})`;
+            : `TodayFiles is still downloading it${pct} (upload ${id})`;
     return { state: 'pending', ref: id, note };
 }
 
-export async function ensureTodayFiles(key, { have, force, title, attempts }) {
+// ref = the upload id we got when the link was sent     look = only look, never send     wait = ms to wait for "ready" after sending
+export async function ensureTodayFiles(key, { have, force, look, title, attempts, ref, wait }) {
+    const W = Number.isFinite(Number(wait)) ? Number(wait) : 8000;
+    if (ref && !force) {
+        const w = await tfWait(key, ref, 0, { title });
+        if (w.auth) return w;
+        if (w.state === 'ready' || w.state === 'pending') return w;
+        if (look && w.state === 'failed') return w;
+        // gone / failed -> the copy we hold below, else a fresh one
+    }
     if (have && !force) {
         const st = await todayFilesStatus(key, have);
         if (st === 'ready' || st === 'pending' || st === 'unknown') return { state: st === 'unknown' ? 'pending' : st, code: have, kept: true };
     }
-    let last = { state: 'failed', error: 'No source link for this file' };
+    let last = look ? { state: 'none' } : { state: 'failed', error: 'No source link for this file' };
     for (let i = 0; i < attempts.length; i++) {
         const url = attempts[i].url;
-        const waitMs = i === 0 && attempts.length > 1 ? 22000 : 28000;
         let id = null;
         const old = force ? null : await tfFindUpload(key, url);
         if (old) {
             const st = String(old.status || '').toLowerCase();
-            if (st === 'ready' && old.video_id) return { state: 'ready', code: String(old.video_id), ref: old.id, via: attempts[i].via, adopted: true };
-            if (st === 'fetching' || st === 'ready') { const w = await tfWait(key, old.id, waitMs); w.via = attempts[i].via; if (w.state !== 'failed') return w; last = w; continue; }
+            if (st === 'ready' && tfVideoId(old)) return { state: 'ready', code: tfVideoId(old), ref: old.id, via: attempts[i].via, adopted: true };
+            if (st === 'fetching' || st === 'ready') { const w = await tfWait(key, old.id, look ? 0 : W, { title, since: tfTime(old) }); w.via = attempts[i].via; if (w.state !== 'failed' && w.state !== 'gone') return w; last = w; continue; }
+            if (look) { last = { state: 'failed', ref: old.id, error: 'TodayFiles could not download this link', retryable: old.can_retry !== false }; continue; }
             if (st === 'failed' && old.can_retry !== false) {
                 const rt = await tf('/url-uploads/' + encodeURIComponent(old.id) + '/retry', key, { method: 'POST', body: '{}' }).catch(() => null);
                 if (rt && rt.ok) id = old.id;
             }
         }
+        if (look) continue; // nothing of ours on the host: never send from a look
         if (!id) {
             let made = null, cut = false;
             try { made = await tf('/url-uploads', key, { method: 'POST', body: JSON.stringify({ url, title: String(title || '').slice(0, 200) || undefined }) }, 30000); }
@@ -362,15 +436,17 @@ export async function ensureTodayFiles(key, { have, force, title, attempts }) {
                     continue;
                 }
                 id = o.id;
-                if (String(o.status || '').toLowerCase() === 'ready' && o.video_id) return { state: 'ready', code: String(o.video_id), ref: id, via: attempts[i].via };
+                if (String(o.status || '').toLowerCase() === 'ready' && tfVideoId(o)) return { state: 'ready', code: tfVideoId(o), ref: id, via: attempts[i].via };
             }
         }
-        const w = await tfWait(key, id, waitMs);
+        const w = await tfWait(key, id, W, { title, since: Date.now() - 20000 });
         w.via = attempts[i].via;
-        if (w.state !== 'failed') return w;
-        last = w;
+        if (w.state !== 'failed' && w.state !== 'gone') return w;
+        last = w.state === 'gone' ? { state: 'pending', ref: id, note: w.note } : w;
+        if (w.state === 'gone') return last;
         if (w.retryable === false) return w;
     }
+    if (last.state === 'gone') return { state: 'pending', ref: last.ref, note: last.note || 'TodayFiles cannot find the upload yet' };
     return last;
 }
 
@@ -424,20 +500,21 @@ async function dropFind(key, url, skipCode) {
     } catch (e) { return null; }
 }
 
-export async function ensureDropLoad(key, { have, force, attempts }) {
+export async function ensureDropLoad(key, { have, force, look, attempts }) {
     const dead = have ? String(have) : ''; // the copy we hold is gone/failed: a queue entry for that same code is not a new copy
     if (have && !force) {
         const st = await dropStatus(key, have);
         if (st === 'ready' || st === 'pending' || st === 'unknown') return { state: st === 'unknown' ? 'pending' : st, code: have, kept: true };
         // gone / failed -> a fresh copy below
     }
-    let last = { state: 'failed', error: 'No source link for this file' };
+    let last = look ? { state: 'none' } : { state: 'failed', error: 'No source link for this file' };
     for (let i = 0; i < attempts.length; i++) {
         const url = attempts[i].url;
         if (!force) {
             const old = await dropFind(key, url, dead);
             if (old) return { state: 'pending', code: old.code, via: attempts[i].via, adopted: true, note: 'DropLoad is already fetching it' };
         }
+        if (look) continue; // a look never sends
         let r = null, cut = false;
         try { r = await dlq('/upload/url', key, { url }, 30000); } catch (e) { cut = true; last = { state: 'failed', error: 'DropLoad: ' + net(e), retryable: true }; }
         if (cut) {
@@ -514,7 +591,7 @@ export async function ensureVikingFile(key, { have, force, look, title, attempts
         const found = await vkFindByName(key, title); // a copy of this name is already there (also what a slow upload leaves behind)
         if (found) return { state: 'ready', code: found, adopted: true };
     }
-    if (look) return { state: 'pending', note: 'VikingFile is still saving it (the site looks again by itself)' };
+    if (look) return { state: 'none' };
     let last = { state: 'failed', error: 'No source link for this file' };
     for (let i = 0; i < attempts.length; i++) {
         let server = '';
@@ -619,4 +696,26 @@ export async function vidaraFind(key, fileName, opts = {}) {
         if (fresh.length === 1 && !(await opts.claimed(String(fresh[0].filecode)))) return String(fresh[0].filecode);
     }
     return null;
+}
+
+
+// -------------------- shared by /api/direct and Check & repair --------------------
+const driveIdIn = (s) => {
+    const m = String(s || '').match(/\/d\/([\w-]{15,})|[?&]id=([\w-]{15,})/);
+    return m ? (m[1] || m[2]) : null;
+};
+// the title the host shows + the links it may download from (fast Worker link first, direct Google Drive link as the backup)
+export function sourceAttempts(file, origin) {
+    const did = driveIdIn(file.original_url);
+    const title = String(file.name || '').trim() || (did ? `Drive file ${did.slice(0, 8)}` : 'Untitled');
+    const attempts = [];
+    const base = fastBase(origin);
+    if (base) attempts.push({ via: 'worker', url: `${base}/d/${encodeURIComponent(file.id)}/${encodeURIComponent(title)}` });
+    if (did) attempts.push({ via: 'drive', url: `https://drive.usercontent.google.com/download?id=${did}&export=download&confirm=t` });
+    return { title, attempts };
+}
+export const DIRECT_RUN = { filesunny: ensureFileSunny, todayfiles: ensureTodayFiles, dropload: ensureDropLoad, vikingfile: ensureVikingFile };
+// only look at what the host already has for this file (nothing is ever sent): { state: 'ready' | 'pending' | 'none' | 'failed', code?, note? }
+export function lookDirect(server, key, opts) {
+    return DIRECT_RUN[server](key, { ...opts, look: true, wait: 0 });
 }

@@ -78,21 +78,37 @@ async function vidaraTask(session, id, original, profile) {
     return r === 'done';
 }
 
-// FileSunny / TodayFiles / DropLoad / VikingFile: the site talks to the host API (/api/direct). saved = the Play ID is stored. A pending TodayFiles upload is looked at again
-// (the site finds the upload it already made, so the file is never sent twice).
-async function directHostTask(session, id, server, profile) {
-    for (let attempt = 0; attempt < 6; attempt++) {
-        try {
-            const res = await fetch('/api/direct', { method: 'POST', headers: authHeaders(session), body: JSON.stringify({ fileId: id, server, profile: profile || 'default', ...(attempt > 0 ? { look: true } : {}) }) });
-            let d = {};
-            try { d = await res.json(); } catch (e) { /* not JSON */ }
-            if (res.ok && (d.skipped || d.saved)) return true;
-            if (res.status === 401 || res.status === 404) return true; // nothing a retry can fix
-            if (d && d.retryable === false) return true; // e.g. a wrong API key: Check & repair shows it
-        } catch (e) { /* retry */ }
-        await wait(attempt === 0 ? 20000 : 40000);
+// FileSunny / TodayFiles / DropLoad / VikingFile: the site talks to the host API (/api/direct). The host downloads the file by itself and encodes it afterwards, so
+// the queue does NOT wait for that: one quick call sends the link (the lane is free for the next file after a few seconds), then a separate watcher
+// (not inside the lane) only LOOKS every 15-60 s. The moment the host exposes the Play ID the site saves it (saved = stored). A look never sends the link again.
+// answers: 'done' (saved / nothing to do / nothing a retry can fix) | 'failed' (the host refused: a later round sends again) | 'wait' (still working)
+async function directCall(session, id, server, profile, look) {
+    try {
+        const res = await fetch('/api/direct', { method: 'POST', headers: authHeaders(session), body: JSON.stringify({ fileId: id, server, profile: profile || 'default', ...(look ? { look: true } : {}) }) });
+        let d = {};
+        try { d = await res.json(); } catch (e) { /* not JSON */ }
+        if (res.ok && (d.skipped || d.saved)) return 'done';
+        if (res.status === 401 || res.status === 404) return 'done'; // nothing a retry can fix
+        if (d && d.retryable === false) return 'done'; // e.g. a wrong API key: Check & repair shows it
+        if (!res.ok && d && d.state === 'failed') return 'failed';
+    } catch (e) { /* look again */ }
+    return 'wait';
+}
+async function watchDirect(session, id, server, profile) {
+    const gaps = [15000, 20000, 30000, 45000, 60000];
+    for (let i = 0; i < 30; i++) { // about half an hour, then the next round (or Check & repair) takes over
+        await wait(gaps[Math.min(i, gaps.length - 1)]);
+        const r = await directCall(session, id, server, profile, true);
+        if (r === 'done') return true;
+        if (r === 'failed') return false;
     }
     return false;
+}
+async function directHostTask(session, id, server, profile) {
+    const r = await directCall(session, id, server, profile, false);
+    if (r === 'done') return true;
+    if (r === 'failed') return false;
+    return { watch: watchDirect(session, id, server, profile) }; // the lane is released now, the watcher goes on by itself
 }
 
 async function vidsharedTask(session, id, profile) {
@@ -121,12 +137,21 @@ function scheduleSerial(session, id, original, only, profile) {
             if (t.n > 0 && Date.now() - t.at < 45000 * Math.min(t.n, 4)) return; // wait between rounds
         }
         S.bg.add(`${name}:${id}`);
-        lane(name, async () => {
-            let ok = false;
-            try { ok = await fn(); } finally { S.bg.delete(`${name}:${id}`); }
+        const finish = (ok) => {
+            S.bg.delete(`${name}:${id}`);
             if (ok) { serDone(id, name); if (gated) tryClear(id, name); } else if (gated) tryBump(id, name);
-            await wait(3000); // small gap between files
             emit();
+        };
+        lane(name, async () => {
+            let out = false;
+            try { out = await fn(); } catch (e) { out = false; }
+            if (out && typeof out === 'object' && out.watch) { // handed over to a watcher: it keeps the file's slot, the lane moves on
+                out.watch.then(finish, () => finish(false));
+                await wait(3000);
+                return;
+            }
+            finish(!!out);
+            await wait(3000); // small gap between files
         });
     };
     go('vidara', () => vidaraTask(session, id, original, profile));
