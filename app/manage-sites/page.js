@@ -26,7 +26,7 @@ const CONFIG_KEY = 'player_config'; // the same JSON the player pages read (it a
 
 const DEFAULT_NODES = [
     { id: 'vidmoly', name: 'Vidmoly.me', limit: 'Unlimited', status: 'ONLINE', active: true, key: '', customDomain: '' },
-    { id: 'abyss', name: 'Abyss.to / LoadMyFile', limit: 'Unlimited', status: 'ONLINE', active: true, key: '', customDomain: '' },
+    { id: 'abyss', name: 'Abyss.to / LoadMyFile', limit: 'Unlimited', status: 'ONLINE', active: true, key: '', customDomain: '', dlLink: true, dlDomain: '', dlDefault: 'https://download.openx.xyz' },
     { id: 'gcloud', name: 'Google Cloud Drive', limit: '15 GB', status: 'ONLINE', active: true, key: '', customDomain: '' },
     { id: 'pixeldrain', name: 'Pixeldrain', limit: '10 GB', status: 'ONLINE', active: true, key: '', customDomain: '', pdlink: true, optionalKey: true, keyOnly: true, keyLabel: 'API key', keyHelp: 'Pixeldrain > User > API keys' },
     { id: 'vikingfile', name: 'VikingFile', limit: '100 GB', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true, optionalKey: true, keyLabel: 'User hash', keyHelp: 'VikingFile > Account' },
@@ -52,8 +52,8 @@ const DEFAULT_NODES = [
     { id: 'upnshare', name: 'UpnShare', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'rpmshare', name: 'RPMShare', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'streamtape', name: 'Streamtape', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', email: '', extraField: 'login', extraLabel: 'Login' },
-    { id: 'filesunny', name: 'FileSunny', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', dlLink: true, dlDomain: '' },
-    { id: 'todayfiles', name: 'TodayFiles', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', dlLink: true, dlDomain: '' }
+    { id: 'filesunny', name: 'FileSunny', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
+    { id: 'todayfiles', name: 'TodayFiles', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' }
 ];
 
 export default function ManageSitesPage() {
@@ -416,7 +416,7 @@ export default function ManageSitesPage() {
 
                         <div>
                             <label className="ms-label" htmlFor="node-input">
-                                {activeModal.type === 'key' ? (activeModal.node.keyLabel ? `${activeModal.node.keyLabel} (${activeModal.node.keyHelp || 'your account'}; empty = keep using PDLink)` : 'API key / token') : activeModal.type === 'email' ? activeModal.node.extraLabel : activeModal.type === 'dldomain' ? (activeModal.node.dlLink ? 'Download link: use {code} where the file code goes, e.g. https://download.example.xyz/?v={code} (empty = the host\'s own /download/code page)' : 'Download page link (base, or with {code} where the Play ID goes)') : activeModal.node.playerLink ? 'Player link (base, or with {code} where the Play ID goes)' : activeModal.node.pdlinkBox ? 'PDLink domain (e.g. https://pdlink.xyz, or with {code} where the share ID goes; empty = default)' : 'Custom proxy / mirror domain'}
+                                {activeModal.type === 'key' ? (activeModal.node.keyLabel ? `${activeModal.node.keyLabel} (${activeModal.node.keyHelp || 'your account'}; empty = keep using PDLink)` : 'API key / token') : activeModal.type === 'email' ? activeModal.node.extraLabel : activeModal.type === 'dldomain' ? (activeModal.node.dlLink ? `Download link: use {code} where the file code goes, e.g. https://download.example.xyz/?v={code} (empty = ${activeModal.node.dlDefault || "the host's own /download/code page"}/?v=code)` : 'Download page link (base, or with {code} where the Play ID goes)') : activeModal.node.playerLink ? 'Player link (base, or with {code} where the Play ID goes)' : activeModal.node.pdlinkBox ? 'PDLink domain (e.g. https://pdlink.xyz, or with {code} where the share ID goes; empty = default)' : 'Custom proxy / mirror domain'}
                             </label>
                             <div className="relative">
                                 <input

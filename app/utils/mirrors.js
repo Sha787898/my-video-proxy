@@ -59,7 +59,8 @@ export const PDLINK_SHARE_BASE = 'https://pdlk.site/g/';
 // ✅ = নিশ্চিত, ⚠️ = আন্দাজ (সার্ভারের ড্যাশবোর্ডে নিজের embed লিংক দেখে মিলিয়ে নিন)
 export const SERVERS = {
     vidmoly:     { name: 'Vidmoly',      type: 'stream',   host: 'https://vidmoly.org',        view: '/w/{c}', embed: '/embed-{c}.html' }, // ✅
-    abyss:       { name: 'Abyss',        type: 'stream',   host: 'https://player.abyssplayer.com', view: '/{c}', embed: '/{c}' },          // ✅
+    // Abyss also gives a download row ("Abyss (download)"): https://download.openx.xyz/?v=<code>. Change the download domain in Manage Sites > Abyss > Set download link
+    abyss:       { name: 'Abyss',        type: 'stream',   host: 'https://player.abyssplayer.com', view: '/{c}', embed: '/{c}', dlHost: 'https://download.openx.xyz' }, // ✅
     voe:         { name: 'VOE',          type: 'stream',   host: 'https://voe.sx',             view: '/{c}',   embed: '/e/{c}' },          // ✅
     mixdrop:     { name: 'MixDrop',      type: 'stream',   host: 'https://mixdrop.ag',         view: '/f/{c}', embed: '/e/{c}' },          // ✅
     streamhg:    { name: 'StreamHG',     type: 'stream',   host: 'https://hgcloud.to',       view: '/{c}',   embed: '/e/{c}.html' }, // ⚠️
@@ -177,12 +178,12 @@ export function resolveMirrors(list, domains = {}) {
     for (const m of Array.isArray(list) ? list : []) {
         out.push(resolveMirror(m, domains));
         // VidShared also gives a multi-quality download: shown as its own download link once "Set download link" is filled in Manage Sites
-        // servers with a `dl` path (FileSunny, TodayFiles) also give their download page as its own download row
+        // servers with a `dl` path (FileSunny, TodayFiles) or a `dlHost` (Abyss) also give their download page as its own download row
         const sc = m && SERVERS[m.id];
-        if (sc && sc.dl && m.code && !isUrl(m.code) && !String(m.code).startsWith('Failed')) {
+        if (sc && (sc.dl || sc.dlHost) && m.code && !isUrl(m.code) && !String(m.code).startsWith('Failed')) {
             const host = normDomain(domains[`${m.id}_domain`]) || sc.host || '';
             const own = normDomain(domains[`${m.id}_dl_domain`]); // your own download page, e.g. https://download.example.xyz/?v={code}
-            const dlUrl = own ? dlLinkFrom(own, m.code) : (host ? `${host}${sc.dl.replace('{c}', String(m.code).trim())}` : '');
+            const dlUrl = own ? dlLinkFrom(own, m.code) : (sc.dlHost ? dlLinkFrom(sc.dlHost, m.code) : (host ? `${host}${sc.dl.replace('{c}', String(m.code).trim())}` : ''));
             if (dlUrl) out.push({ id: `${m.id}_dl`, name: `${sc.name} (download)`, type: 'download', code: m.code, url: dlUrl, embed: null });
         }
         if (m && m.id === 'vidshared' && m.code && domains.vidshared_dl_domain) {
@@ -196,7 +197,7 @@ export function resolveMirrors(list, domains = {}) {
 }
 // The owner's own server order (Manage Sites > Server order). Works on any list whose items have an `id`.
 // Listed ids come first, in that order; servers that are not in the list keep their old order after them.
-// A server's extra download row (VidShared, FileSunny, TodayFiles: id ends with _dl) follows its server.
+// A server's extra download row (VidShared, FileSunny, TodayFiles, Abyss: id ends with _dl) follows its server.
 export function sortByOrder(list, order) {
     const arr = Array.isArray(list) ? list : [];
     if (!Array.isArray(order) || !order.length) return arr;
