@@ -277,6 +277,20 @@ export async function POST(request) {
                 });
             }
 
+            // PDLink: keep the last answer it gave, so the Repair window can say WHY a file is "not uploaded yet" (cleared again when PDLink works)
+            try {
+                const pdAsked = activeServers.filter((id) => PDLINK_SERVERS.includes(id));
+                if (pdAsked.length) {
+                    if (pdMirrors.length) {
+                        await supabase.from('settings').delete().eq('user_id', userId).eq('key', 'pdlink_last_error');
+                    } else {
+                        const pf = failed.find((f) => PDLINK_SERVERS.includes(f.id));
+                        const reason = String((pf && pf.reason) || 'No answer from PDLink').slice(0, 220);
+                        await supabase.from('settings').upsert({ user_id: userId, key: 'pdlink_last_error', value: JSON.stringify({ at: new Date().toISOString(), reason }) }, { onConflict: 'user_id,key' });
+                    }
+                }
+            } catch (e) { /* only a hint: never stops the upload */ }
+
             // আগে সফল হওয়া কিন্তু এবার Worker-এ না আসা লিংক (যেমন Vidara) মুছে না ফেলে রেখে দিই
             try {
                 const fileId = (linkArray.length === 1 && wantId) || info.id;

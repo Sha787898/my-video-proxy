@@ -201,7 +201,14 @@ export async function POST(request) {
         if (pdOn.length || mirrors.some((m) => m.id === 'pdlink')) {
             const pm = mirrors.find((m) => m.id === 'pdlink' && m.code);
             const label = 'PDLink (' + (pdOn.length ? pdOn : PDLINK_SERVERS).map((id) => SERVERS[id].name).join(' / ') + ')';
-            if (!pm) { if (pdOn.length) add({ id: 'pdlink', name: label, type: 'download', state: 'missing', note: 'Not uploaded yet', fix: true, group: pdOn }); }
+            if (!pm) {
+                if (pdOn.length) {
+                    // the last answer PDLink gave when the upload asked it (saved by the upload), so "not uploaded yet" has a reason
+                    let why = '';
+                    try { const j = JSON.parse(get1('pdlink_last_error') || 'null'); if (j && j.reason) why = String(j.reason).replace(/^Failed:\s*/i, '').slice(0, 200); } catch (e) { why = ''; }
+                    add({ id: 'pdlink', name: label, type: 'download', state: 'missing', note: why ? `Not uploaded yet. PDLink said: ${why}` : 'Not uploaded yet', fix: true, group: pdOn });
+                }
+            }
             else {
                 const rm = resolved.find((x) => x.id === 'pdlink');
                 add({ id: 'pdlink', name: label, type: 'download', state: 'checking', note: '', fix: true, group: pdOn }, async (r) => {

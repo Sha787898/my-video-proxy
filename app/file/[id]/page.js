@@ -11,10 +11,11 @@ import Mascot from '../../components/Mascot';
 import FastDownload from '../../components/FastDownload';
 import VlcButton from '../../components/VlcButton';
 import TracksModal from '../../components/TracksModal';
+import FileMeta from '../../components/FileMeta';
+import SecureInfo from '../../components/SecureInfo';
 import { MASCOTS } from '../../utils/mascots';
 import { parseQuality } from '../../utils/quality';
 import { parseFormat, formatAdded, timeAgo } from '../../utils/fileInfo';
-import { getInfo, fmtBytes } from '../../utils/turboDownload';
 
 // This page only reads public data: no login session is stored or used.
 const supabase = createClient(
@@ -72,75 +73,6 @@ const Svg = {
     warn: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="M12 6v8M12 18h.01" /></svg>,
 };
 
-
-// ---------- the Metadata popup (opened from the small "Metadata" button next to the file name) ----------
-function MetaModal({ file, id, rows, onClose }) {
-    const [live, setLive] = useState(undefined); // undefined = loading, null = not available
-    const [flash, setFlash] = useState('');
-    useEffect(() => {
-        let dead = false;
-        getInfo(id).then((i) => { if (!dead) setLive(i); });
-        return () => { dead = true; };
-    }, [id]);
-    useEffect(() => {
-        const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [onClose]);
-    const copy = async (label, text) => {
-        try { await navigator.clipboard.writeText(String(text)); setFlash(label); setTimeout(() => setFlash(''), 1400); } catch (e) { /* ignore */ }
-    };
-    const delivery = [];
-    if (live) {
-        if (live.size) delivery.push(['Exact size', `${Number(live.size).toLocaleString()} bytes (${fmtBytes(live.size)})`]);
-        if (live.mime) delivery.push(['MIME type', live.mime]);
-        delivery.push(['Resume / multi-connection', live.ranges ? 'Supported' : 'Not supported']);
-        delivery.push(['Fast server', live.warn ? 'Busy right now' : 'Ready']);
-    }
-    const groups = rows.filter((g) => g.items.length);
-    return (
-        <div className="dl-back" onClick={onClose} role="dialog" aria-modal="true" aria-label="File metadata">
-            <div className="dl-meta" onClick={(e) => e.stopPropagation()}>
-                <div className="dl-meta-h">
-                    <span className="dl-meta-ic">{Svg.info}</span>
-                    <div className="dl-meta-t"><b>Metadata</b><small title={file.name}>{file.name}</small></div>
-                    <button type="button" className="dl-meta-x" aria-label="Close" onClick={onClose}>{Svg.cross}</button>
-                </div>
-                <div className="dl-meta-b">
-                    {groups.map((g) => (
-                        <section key={g.title}>
-                            <h3>{g.title}</h3>
-                            <div className="dl-meta-g">
-                                {g.items.map(([k, v]) => (
-                                    <button type="button" key={k} className="dl-meta-c" onClick={() => copy(k, v)} title="Tap to copy">
-                                        <span>{k}</span><b>{v}</b>
-                                    </button>
-                                ))}
-                            </div>
-                        </section>
-                    ))}
-                    {(live === undefined || delivery.length > 0) && (
-                        <section>
-                            <h3>Delivery{live === undefined ? ' · checking…' : ''}</h3>
-                            <div className="dl-meta-g">
-                                {delivery.map(([k, v]) => (
-                                    <button type="button" key={k} className="dl-meta-c" onClick={() => copy(k, v)} title="Tap to copy"><span>{k}</span><b>{v}</b></button>
-                                ))}
-                                {live === undefined && <div className="dl-meta-c dl-skel" style={{ minHeight: 48 }} />}
-                            </div>
-                        </section>
-                    )}
-                </div>
-                <div className="dl-meta-f">
-                    <button type="button" onClick={() => copy('File name', file.name)}>{Svg.copy}File name</button>
-                    <button type="button" onClick={() => copy('Page link', window.location.href)}>{Svg.copy}Page link</button>
-                    <button type="button" onClick={() => copy('ID', id)}>{Svg.copy}ID</button>
-                </div>
-                <div className={`dl-meta-toast ${flash ? 'on' : ''}`}>{flash ? `${flash} copied` : ''}</div>
-            </div>
-        </div>
-    );
-}
 
 // ---------- the secure download popup ----------
 // ---------- Check & repair (owner only) ----------
@@ -389,7 +321,9 @@ const CSS = `
 .dl-top { position: fixed; top: 0; left: 0; right: 0; z-index: 60; height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px; background: rgba(8,12,20,.74); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
 .dl-top::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: linear-gradient(90deg, transparent, rgba(var(--ac-rgb), .7), transparent); opacity: .7; }
 .dl-top-r { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
-.dl-secure { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: #86efac; border: 1px solid rgba(34,197,94,.3); background: rgba(34,197,94,.08); }
+.dl-secure { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px 5px 10px; border-radius: 999px; font-family: inherit; font-size: 10.5px; font-weight: 600; color: #86efac; border: 1px solid rgba(34,197,94,.3); background: rgba(34,197,94,.08); cursor: pointer; transition: background .2s, border-color .2s, box-shadow .2s; -webkit-tap-highlight-color: transparent; }
+.dl-secure:hover { background: rgba(34,197,94,.16); border-color: rgba(34,197,94,.55); box-shadow: 0 0 0 4px rgba(34,197,94,.08); }
+.dl-secure .chk { display: inline-flex; opacity: .7; transition: transform .2s; } .dl-secure:hover .chk { transform: translateX(2px); }
 .dl-cfg { position: relative; }
 .dl-cfg > button { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: rgba(14,20,30,.85); color: #cdd5e2; display: flex; align-items: center; justify-content: center; cursor: pointer; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: border-color .2s, transform .3s; }
 .dl-cfg > button:hover { border-color: rgba(var(--ac-rgb), .6); transform: rotate(40deg); }
@@ -503,7 +437,7 @@ const CSS = `
 .dl-cancel:hover { background: rgba(255,255,255,.09); }
 .dl-note { margin: 14px 0 0; font-size: 10px; line-height: 1.55; color: #67748a; }
 .dl-note b { color: #97a3b8; font-weight: 600; }
-@media (max-width: 480px) { .dl-secure { display: none; } .dl-top { padding: 0 12px; } }
+@media (max-width: 480px) { .dl-secure { width: 34px; height: 34px; padding: 0; justify-content: center; } .dl-secure .tx, .dl-secure .chk { display: none; } .dl-secure svg { width: 15px; height: 15px; } .dl-top { padding: 0 12px; } }
 @media (max-width: 420px) { .dl-card { padding: 14px; border-radius: 16px; } .dl-name { font-size: 14px; } }
 .dl-noanim .dl-card::after, .dl-noanim .dl-main::after { animation: none !important; }
 .dl-noanim .dl-card, .dl-noanim .dl-row, .dl-noanim .dl-modal, .dl-noanim .dl-back, .dl-noanim .dl-shield, .dl-noanim .dl-go, .dl-noanim .dl-watch, .dl-noanim .dl-main, .dl-noanim .dl-ic { animation: none !important; transition: none !important; }
@@ -617,6 +551,7 @@ function FileDownloadContent({ params }) {
     const [cfgOpen, setCfgOpen] = useState(false);
     const [copied, setCopied] = useState(false);
     const [metaOpen, setMetaOpen] = useState(false);
+    const [secOpen, setSecOpen] = useState(false);
     const [repOpen, setRepOpen] = useState(false);
     const [trkOpen, setTrkOpen] = useState(false);
     const [vlcNote, setVlcNote] = useState('');
@@ -662,9 +597,13 @@ function FileDownloadContent({ params }) {
     }, [id]);
 
     const mirrors = resolveMirrors(file?.mirrors, file?.domains).filter((m) => m.url);
-    // VidShared plays inside the player already, so only its download link is listed (no second "stream" row)
-    const listed = sortByOrder(mirrors.filter((m) => m.id !== 'vidshared'), cfgObj.order);
-    const best = listed.find((m) => m.type === 'download') || listed.find((m) => m.type === 'stream');
+    // one row per server: a server that has its own download row (Abyss, FileSunny, TodayFiles, VidShared) is listed once, as a download.
+    // Its stream copy still plays in the player above; it just is not repeated in this list.
+    const dlOnly = new Set(mirrors.filter((m) => String(m.id).endsWith('_dl')).map((m) => String(m.id).slice(0, -3)));
+    dlOnly.add('vidshared');
+    const listed = sortByOrder(mirrors.filter((m) => !dlOnly.has(m.id)), cfgObj.order);
+    // "Best": VidShared's multi-quality download when it is there, else the first download, else the first stream
+    const best = listed.find((m) => m.id === 'vidshared_dl') || listed.find((m) => m.type === 'download') || listed.find((m) => m.type === 'stream');
     const hasPlayer = mirrors.some((m) => m.embed);
     const q = parseQuality(file?.name);
     const streamN = listed.filter((m) => m.type === 'stream').length;
@@ -703,7 +642,7 @@ function FileDownloadContent({ params }) {
                 <header className="dl-top">
                     <BrandMark name={prefs.brandName} anim={prefs.brand} animate={prefs.anim !== false} size={26} fontSize={14} />
                     <div className="dl-top-r">
-                        <span className="dl-secure">{Svg.lockS} Secure page</span>
+                        <button type="button" className="dl-secure" onClick={() => setSecOpen(true)} aria-haspopup="dialog" aria-label="Page security: see what is checked">{Svg.lockS}<span className="tx">Secure page</span><span className="chk">{Svg.chev}</span></button>
                 {file && anyOpen && (
                 <div className="dl-cfg">
                     {cfgOpen && (
@@ -854,7 +793,8 @@ function FileDownloadContent({ params }) {
             {sel && <SecureModal mirror={sel} onClose={() => setSel(null)} />}
             {repOpen && <RepairModal id={id} onClose={() => setRepOpen(false)} onDone={() => { try { window.dispatchEvent(new Event('ms-refresh')); } catch (e) { /* ignore */ } }} />}
             {trkOpen && <TracksModal id={id} onClose={() => setTrkOpen(false)} />}
-            {metaOpen && file && <MetaModal file={file} id={id} rows={metaRows} onClose={() => setMetaOpen(false)} />}
+            {metaOpen && file && <FileMeta file={file} id={id} rows={metaRows} onClose={() => setMetaOpen(false)} />}
+            {secOpen && <SecureInfo id={id} urls={listed.map((m) => m.url)} onClose={() => setSecOpen(false)} />}
             {file && <Mascot config={file.config ?? null} page="download" />}
         </div>
     );
