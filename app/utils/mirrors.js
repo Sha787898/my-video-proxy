@@ -50,8 +50,8 @@ export const KEY_MAP = {
     todayfiles: 'todayfiles_key',
 };
 
-// PDLink-এর শেয়ার লিংক: https://pdlk.site/g/<share_id>
-export const PDLINK_SHARE_BASE = 'https://pdlk.site/g/';
+// PDLink-এর শেয়ার লিংক: https://pdlink.xyz/g/<share_id>  (PDLink moved from pdlk.site; Manage Sites > PDLink changes it without a deploy)
+export const PDLINK_SHARE_BASE = 'https://pdlink.xyz/g/';
 
 // {c} = Worker থেকে পাওয়া code/id
 //   type 'stream'   => প্লেয়ার/embed হয়
@@ -74,7 +74,7 @@ export const SERVERS = {
     vikingfile:  { name: 'VikingFile',   type: 'download', host: 'https://vikingfile.com',     view: '/f/{c}' },                           // ⚠️
     buzzheavier: { name: 'BuzzHeavier',  type: 'download', host: 'https://buzzheavier.com',    view: '/{c}' },                             // ⚠️
     sendnow:     { name: 'Send.now',     type: 'download', host: 'https://send.now',           view: '/{c}' },                             // ⚠️
-    mega:        { name: 'MEGA',         type: 'download', host: '',                           view: '{c}' },
+    mega:        { name: 'Cloud',        type: 'download', host: '',                           view: '{c}' },
     gcloud:      { name: 'Google Cloud', type: 'download', host: '',                           view: '{c}' },
     vidara:      { name: 'Vidara',       type: 'stream',   host: 'https://vidara.so',          view: '/v/{c}', embed: '/e/{c}' },      // ✅ view (docs), ⚠️ embed
     // VidShared: the player link is set in Manage Sites (VidShared > Set player link), e.g. https://your-player.com/e  (or with {code} in it)
@@ -133,6 +133,8 @@ export function resolveMirror(m, domains = {}) {
         // PDLink may hand back the whole share link (https://old-domain/g/<id>): with your own domain set, the share ID inside it is moved to that domain, so every old file follows
         const shareId = isUrl(code) ? ((code.match(/\/g\/([^/?#\s]+)/) || [])[1] || '') : code;
         if (custom && shareId) return { ...m, url: custom.includes('{code}') ? custom.replace('{code}', encodeURIComponent(shareId)) : `${custom}/g/${shareId}`, embed: null };
+        // files saved with the old PDLink address (pdlk.site/g/<id>) follow PDLink to its new domain
+        if (isUrl(code) && /^https?:\/\/(www\.)?pdlk\.site\//i.test(code) && shareId) return { ...m, url: `${PDLINK_SHARE_BASE}${shareId}`, embed: null };
         return { ...m, url: isUrl(code) ? code : `${PDLINK_SHARE_BASE}${code}`, embed: null };
     }
 

@@ -41,8 +41,8 @@ const DEFAULT_NODES = [
     { id: 'byse', name: 'Byse', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'mixdrop', name: 'MixDrop', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', email: '', extraField: 'email', extraLabel: 'Email' },
     { id: 'buzzheavier', name: 'BuzzHeavier', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true },
-    { id: 'mega', name: 'MEGA', limit: '20 GB', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true },
-    // PDLink share page (one link for GoFile / Pixeldrain / VikingFile / BuzzHeavier / MEGA): its domain can be changed here, every old file follows
+    { id: 'mega', name: 'Cloud', limit: 'via PDLink', status: 'ONLINE', active: false, key: '', customDomain: '', pdlink: true },
+    // PDLink share page (one link for GoFile / Pixeldrain / VikingFile / BuzzHeavier / Cloud): its domain can be changed here, every old file follows
     { id: 'pdlink', name: 'PDLink', limit: 'Unlimited', status: 'ONLINE', active: true, key: '', customDomain: '', pdlink: true, pdlinkBox: true },
     { id: 'vidara', name: 'Vidara', limit: 'Unlimited', status: 'ONLINE', active: false, key: '', customDomain: '' },
     { id: 'vidshared', name: 'VidShared', limit: 'Unlimited', status: 'ONLINE', active: true, key: '', customDomain: '', playerLink: true, dlDomain: '' },
@@ -347,7 +347,7 @@ export default function ManageSitesPage() {
                                         {node.pdlink && !(node.optionalKey && node.key && !node.keyOnly) ? (
                                             <div className="ms-alert ms-alert-blue !py-2.5 !text-xs items-center">
                                                 <IconLink size={15} className="shrink-0" />
-                                                <span>{node.pdlinkBox ? 'One share page for GoFile, Pixeldrain, VikingFile, BuzzHeavier and MEGA. Switch those on/off in their own cards. Default domain: pdlk.site' : node.keyOnly ? 'via PDLink (no key needed). You can also save your own key below; it is kept for the direct upload step and is not used yet' : node.optionalKey ? 'via PDLink (add your own key below to upload directly)' : 'via PDLink (no key needed)'}</span>
+                                                <span>{node.pdlinkBox ? 'One share page for GoFile, Pixeldrain, VikingFile, BuzzHeavier and Cloud. Switch those on/off in their own cards. Default domain: pdlink.xyz' : node.keyOnly ? 'via PDLink (no key needed). You can also save your own key below; it is kept for the direct upload step and is not used yet' : node.optionalKey ? 'via PDLink (add your own key below to upload directly)' : 'via PDLink (no key needed)'}</span>
                                             </div>
                                         ) : null}
                                         {node.pdlink && !node.optionalKey ? null : (
