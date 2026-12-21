@@ -4,6 +4,7 @@ import { parseProfiles } from '../../utils/profiles';
 import { SERVERS, DEFAULT_ACTIVE, PDLINK_SERVERS, KEY_MAP, DIRECT_HOSTS, resolveMirrors, domainsFromSettings } from '../../utils/mirrors';
 import { checkDirectHost, lookDirect, sourceAttempts } from '../../utils/directHosts';
 import { refKey, parseRef, saveMirrorCode, clearRef, setLearned } from '../../utils/directSave';
+import { askPdlink, PD_NAMES } from '../../utils/pdlink';
 
 // "Check & repair": looks at ONE file of the logged-in owner and says, server by server, whether its copy is really there.
 // It only LOOKS at the hosts (the repair itself reuses /api/upload, /api/direct ... restricted to the servers that need it, so nothing is uploaded twice).
@@ -132,6 +133,8 @@ export async function POST(request) {
         // VikingFile with a saved user hash is uploaded directly (its own row); without one it stays in the PDLink group
         const vkDirect = !!get1('vikingfile_api_key');
         const inPd = (id) => PDLINK_SERVERS.includes(id) && !(id === 'vikingfile' && vkDirect);
+        // PDLink master switch (Manage Sites): OFF = those hosts are not expected on this file
+        if (get1('pdlink_active') === 'false') wanted = wanted.filter((id) => !inPd(id));
         const pdOn = wanted.filter(inPd);
         const single = wanted.filter((id) => !inPd(id));
 
@@ -212,6 +215,15 @@ export async function POST(request) {
             else {
                 const rm = resolved.find((x) => x.id === 'pdlink');
                 add({ id: 'pdlink', name: label, type: 'download', state: 'checking', note: '', fix: true, group: pdOn }, async (r) => {
+                    if (rm && rm.dynamic) {
+                        // PDLink gives 1-hour links, so there is nothing permanent to open: ask PDLink which copies are ready
+                        const q = await askPdlink(rm.share, false);
+                        if (q.ok && (q.active || []).length) { r.state = 'ok'; r.note = 'Ready on ' + q.active.map((id) => PD_NAMES[id] || id).join(', '); r.fix = false; }
+                        else if (q.ok) { r.state = 'pending'; r.note = 'PDLink is still copying the file (it will appear by itself)'; r.fix = false; }
+                        else if (q.error === 'pdlink') { r.state = 'dead'; r.note = 'PDLink: ' + String(q.detail || 'refused').replace(/^PDLink:\s*/i, '').slice(0, 120); r.fix = true; }
+                        else { r.state = 'ok'; r.note = 'Link saved (could not ask PDLink right now)'; r.fix = false; }
+                        return;
+                    }
                     const s = await checkLink(rm && rm.url, false);
                     r.state = s === 'unknown' ? 'ok' : s;
                     r.note = s === 'dead' ? 'The share link no longer opens' : (s === 'unknown' ? 'Link saved (host did not answer the check)' : 'Working');

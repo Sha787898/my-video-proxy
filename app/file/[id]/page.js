@@ -213,18 +213,57 @@ function ownerClient() {
     return _owner;
 }
 
+// PDLink gives temporary (1 hour) links, so they are asked for fresh when the visitor opens the download: /api/pdlink (the key stays in the Worker)
+async function askPdlinkLinks(share) {
+    try {
+        const r = await fetch(`/api/pdlink?share=${encodeURIComponent(share)}`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(32000) });
+        const j = await r.json();
+        return j && typeof j === 'object' ? j : { ok: false, links: [] };
+    } catch (e) {
+        return { ok: false, links: [] };
+    }
+}
+
 function SecureModal({ mirror, onClose }) {
-    const [phase, setPhase] = useState('link'); // link -> host -> prep -> ready | blocked
+    const [phase, setPhase] = useState('link'); // link -> host -> prep -> ready | blocked | wait (PDLink still copying) | fail
     const [problems, setProblems] = useState([]);
     const [hostOk, setHostOk] = useState(null);
+    const [opts, setOpts] = useState([]); // temporary-link downloads: one button per ready mirror
+    const [tryNo, setTryNo] = useState(0);
     const goRef = useRef(null);
+    const dyn = !!mirror.dynamic;
+    const shortName = String(mirror.name || '').split(' (')[0];
 
     useEffect(() => {
         let dead = false;
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        setPhase('link'); setProblems([]); setHostOk(null); setOpts([]);
         (async () => {
             await sleep(900);
             if (dead) return;
+            if (dyn) {
+                // 1) the link is this site's own address; 2) PDLink makes a fresh link per ready mirror; 3) each of them gets the same safety check
+                setPhase('host');
+                const [res] = await Promise.all([askPdlinkLinks(mirror.share), sleep(1000)]);
+                if (dead) return;
+                const good = [];
+                const bad = [];
+                for (const l of Array.isArray(res.links) ? res.links : []) {
+                    const pr = checkLink(l.url);
+                    if (pr.length) bad.push(...pr); else good.push(l);
+                }
+                if (good.length === 0) {
+                    if (bad.length) { setProblems([...new Set(bad)]); setPhase('blocked'); } else setPhase(res.ok ? 'wait' : 'fail');
+                    return;
+                }
+                setOpts(good);
+                setHostOk(true);
+                setPhase('prep');
+                await sleep(1000);
+                if (dead) return;
+                setPhase('ready');
+                return;
+            }
             const p = checkLink(mirror.url);
             if (p.length) { setProblems(p); setPhase('blocked'); return; }
             setPhase('host');
@@ -237,7 +276,7 @@ function SecureModal({ mirror, onClose }) {
             setPhase('ready');
         })();
         return () => { dead = true; };
-    }, [mirror]);
+    }, [mirror, dyn, tryNo]);
 
     useEffect(() => {
         const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -249,32 +288,46 @@ function SecureModal({ mirror, onClose }) {
 
     useEffect(() => { if (phase === 'ready' && goRef.current) goRef.current.focus(); }, [phase]);
 
-    const idx = { link: 0, host: 1, prep: 2, ready: 3, blocked: 0 }[phase];
-    const progress = phase === 'blocked' ? 100 : [12, 45, 78, 100][idx];
-    const host = hostOf(mirror.url);
+    const idx = { link: 0, host: 1, prep: 2, ready: 3, blocked: 0, wait: 1, fail: 1 }[phase];
+    const progress = phase === 'blocked' || phase === 'fail' ? 100 : phase === 'wait' ? 55 : [12, 45, 78, 100][idx];
+    const firstUrl = dyn ? (opts[0] && opts[0].url) || '' : mirror.url;
+    const host = hostOf(firstUrl);
 
-    const steps = [
-        { t: 'Checking the link', d: 'HTTPS, address and host name' },
-        { t: `Contacting ${mirror.name}`, d: hostOk === false ? 'No reply yet. You can still try the link.' : 'Making sure the server answers' },
-        { t: 'Preparing your download', d: 'Creating a private, no-referrer link' },
-    ];
+    const steps = dyn
+        ? [
+            { t: 'Checking the link', d: 'HTTPS, address and host name' },
+            { t: `Contacting ${shortName}`, d: phase === 'wait' ? 'The file is still being copied to its servers' : phase === 'fail' ? 'No answer right now' : 'Asking for a fresh, private link' },
+            { t: 'Preparing your download', d: 'Temporary link, valid for about 1 hour' },
+        ]
+        : [
+            { t: 'Checking the link', d: 'HTTPS, address and host name' },
+            { t: `Contacting ${mirror.name}`, d: hostOk === false ? 'No reply yet. You can still try the link.' : 'Making sure the server answers' },
+            { t: 'Preparing your download', d: 'Creating a private, no-referrer link' },
+        ];
     const state = (i) => {
         if (phase === 'blocked') return i === 0 ? 'bad' : 'wait';
+        if (phase === 'wait') return i === 0 ? 'ok' : i === 1 ? 'warn' : 'wait';
+        if (phase === 'fail') return i === 0 ? 'ok' : i === 1 ? 'bad' : 'wait';
         if (i < idx) return i === 1 && hostOk === false ? 'warn' : 'ok';
         if (i === idx) return 'run';
         return 'wait';
     };
+    const failed = phase === 'blocked' || phase === 'fail';
 
     return (
         <div className="dl-back" onClick={onClose}>
             <div className="dl-modal" role="dialog" aria-modal="true" aria-label="Secure download" onClick={(e) => e.stopPropagation()}>
-                <div className={`dl-shield ${phase === 'ready' ? 'ok' : phase === 'blocked' ? 'bad' : ''}`}>{Svg.shield}</div>
-                <h3>{phase === 'ready' ? 'Your download is ready' : phase === 'blocked' ? 'Link blocked' : 'Secure download'}</h3>
+                <div className={`dl-shield ${phase === 'ready' ? 'ok' : failed ? 'bad' : ''}`}>{Svg.shield}</div>
+                <h3>{phase === 'ready' ? 'Your download is ready' : phase === 'blocked' ? 'Link blocked' : phase === 'wait' ? 'Almost ready' : phase === 'fail' ? 'Not available right now' : 'Secure download'}</h3>
                 <p className="dl-sub">
-                    {phase === 'ready' ? `Opens ${host} in a new tab` : phase === 'blocked' ? 'This link failed our safety check' : 'Please wait a few seconds'}
+                    {phase === 'ready' ? (dyn && opts.length > 1 ? 'Pick a server. The links work for about 1 hour' : `Opens ${host} in a new tab`)
+                        : phase === 'blocked' ? 'This link failed our safety check'
+                            : phase === 'wait' ? `${shortName} is still copying this file. Try again in a minute`
+                                : phase === 'fail' ? 'The download could not be prepared. Try again later'
+                                    : 'Please wait a few seconds'}
                 </p>
 
-                <div className="dl-bar"><i style={{ width: `${progress}%` }} className={phase === 'blocked' ? 'bad' : phase === 'ready' ? 'ok' : ''} /></div>
+                <div className="dl-bar"><i style={{ width: `${progress}%` }} className={failed ? 'bad' : phase === 'ready' ? 'ok' : ''} /></div>
 
                 <ul className="dl-steps">
                     {steps.map((s, i) => (
@@ -289,7 +342,7 @@ function SecureModal({ mirror, onClose }) {
                     <ul className="dl-prob">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
                 )}
 
-                {phase === 'ready' && (
+                {phase === 'ready' && !dyn && (
                     <a
                         ref={goRef}
                         className="dl-go"
@@ -302,12 +355,33 @@ function SecureModal({ mirror, onClose }) {
                         {Svg.down} Download now
                     </a>
                 )}
+                {phase === 'ready' && dyn && (
+                    <div className="dl-gos">
+                        {opts.map((o, i) => (
+                            <a
+                                key={o.id}
+                                ref={i === 0 ? goRef : null}
+                                className={`dl-go${i === 0 ? '' : ' alt'}`}
+                                href={o.url}
+                                target="_blank"
+                                rel="noopener noreferrer nofollow"
+                                referrerPolicy="no-referrer"
+                                onClick={() => setTimeout(onClose, 500)}
+                            >
+                                {Svg.down} {opts.length > 1 ? `Download from ${o.name}` : 'Download now'}
+                            </a>
+                        ))}
+                    </div>
+                )}
+                {(phase === 'wait' || phase === 'fail') && (
+                    <button type="button" className="dl-go retry" onClick={() => setTryNo((n) => n + 1)}>Try again</button>
+                )}
                 {phase !== 'ready' && (
-                    <button type="button" className="dl-cancel" onClick={onClose}>{phase === 'blocked' ? 'Close' : 'Cancel'}</button>
+                    <button type="button" className="dl-cancel" onClick={onClose}>{failed || phase === 'wait' ? 'Close' : 'Cancel'}</button>
                 )}
 
                 <p className="dl-note">
-                    We verify the <b>link</b>, not the file inside it. Scan downloads with your antivirus. This page uses no cookies and sends no referrer to {mirror.name}.
+                    We verify the <b>link</b>, not the file inside it. Scan downloads with your antivirus. This page uses no cookies and sends no referrer to {dyn ? shortName : mirror.name}.
                 </p>
             </div>
         </div>
@@ -433,6 +507,10 @@ const CSS = `
 .dl-prob { margin: 12px 0 0; padding: 10px 12px 10px 28px; text-align: left; font-size: 11.5px; color: #fca5a5; background: rgba(220,38,38,.1); border: 1px solid rgba(220,38,38,.3); border-radius: 10px; }
 .dl-go { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px; margin-top: 16px; border-radius: 12px; border: 1px solid rgba(74,222,128,.5); background: linear-gradient(180deg, #16a34a, #15803d); color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; box-shadow: 0 10px 26px rgba(22,163,74,.3); animation: dl-pop .3s ease both; }
 .dl-go:hover { filter: brightness(1.1); }
+.dl-gos { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; } .dl-gos .dl-go { margin-top: 0; }
+.dl-go.alt { min-height: 42px; font-size: 13px; font-weight: 600; border-color: var(--line); background: rgba(255,255,255,.06); color: #e5e7eb; box-shadow: none; }
+.dl-go.alt:hover { background: rgba(255,255,255,.1); filter: none; }
+.dl-go.retry { cursor: pointer; font-family: inherit; border-color: rgba(var(--ac-rgb),.55); background: linear-gradient(180deg, #ef4444, #c62828); box-shadow: 0 10px 26px rgba(var(--ac-rgb),.28); }
 .dl-cancel { width: 100%; min-height: 40px; margin-top: 16px; border-radius: 11px; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: #cdd5e2; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .dl-cancel:hover { background: rgba(255,255,255,.09); }
 .dl-note { margin: 14px 0 0; font-size: 10px; line-height: 1.55; color: #67748a; }
@@ -794,7 +872,7 @@ function FileDownloadContent({ params }) {
             {repOpen && <RepairModal id={id} onClose={() => setRepOpen(false)} onDone={() => { try { window.dispatchEvent(new Event('ms-refresh')); } catch (e) { /* ignore */ } }} />}
             {trkOpen && <TracksModal id={id} onClose={() => setTrkOpen(false)} />}
             {metaOpen && file && <FileMeta file={file} id={id} rows={metaRows} onClose={() => setMetaOpen(false)} />}
-            {secOpen && <SecureInfo id={id} urls={listed.map((m) => m.url)} onClose={() => setSecOpen(false)} />}
+            {secOpen && <SecureInfo id={id} urls={listed.filter((m) => !m.dynamic).map((m) => m.url)} onClose={() => setSecOpen(false)} />}
             {file && <Mascot config={file.config ?? null} page="download" />}
         </div>
     );

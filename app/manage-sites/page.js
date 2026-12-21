@@ -317,10 +317,10 @@ export default function ManageSitesPage() {
                                             <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                                                 <span className={`ms-badge ${type === 'download' ? 'ms-badge-amber' : 'ms-badge-blue'}`}>{type}</span>
                                                 <span className="ms-badge">Limit {node.limit}</span>
-                                                <span className={`ms-badge ${node.active ? 'ms-badge-green' : ''}`}>{node.pdlinkBox ? 'Share page' : node.active ? 'Active' : 'Off'}</span>
+                                                <span className={`ms-badge ${node.active ? 'ms-badge-green' : ''}`}>{node.pdlinkBox ? (node.active ? 'Temporary links' : 'Off') : node.active ? 'Active' : 'Off'}</span>
                                             </div>
                                         </div>
-                                        {!node.pdlinkBox && <button
+                                        <button
                                             type="button"
                                             role="switch"
                                             aria-checked={node.active}
@@ -333,7 +333,7 @@ export default function ManageSitesPage() {
                                             <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
                                                 node.active ? 'translate-x-5' : 'translate-x-0'
                                             }`} />
-                                        </button>}
+                                        </button>
                                     </div>
 
                                     {node.customDomain && (
@@ -347,7 +347,7 @@ export default function ManageSitesPage() {
                                         {node.pdlink && !(node.optionalKey && node.key && !node.keyOnly) ? (
                                             <div className="ms-alert ms-alert-blue !py-2.5 !text-xs items-center">
                                                 <IconLink size={15} className="shrink-0" />
-                                                <span>{node.pdlinkBox ? 'One share page for GoFile, Pixeldrain, VikingFile, BuzzHeavier and Cloud. Switch those on/off in their own cards. Default domain: pdlink.xyz' : node.keyOnly ? 'via PDLink (no key needed). You can also save your own key below; it is kept for the direct upload step and is not used yet' : node.optionalKey ? 'via PDLink (add your own key below to upload directly)' : 'via PDLink (no key needed)'}</span>
+                                                <span>{node.pdlinkBox ? 'One box for GoFile, Pixeldrain, VikingFile, BuzzHeavier and Cloud (switch each in its own card). PDLink has no permanent page: the site makes a fresh 1-hour link at every download, so leave the domain empty. Master switch OFF = nothing is uploaded to PDLink' : node.keyOnly ? 'via PDLink (no key needed). You can also save your own key below; it is kept for the direct upload step and is not used yet' : node.optionalKey ? 'via PDLink (add your own key below to upload directly)' : 'via PDLink (no key needed)'}</span>
                                             </div>
                                         ) : null}
                                         {node.pdlink && !node.optionalKey ? null : (
@@ -416,14 +416,14 @@ export default function ManageSitesPage() {
 
                         <div>
                             <label className="ms-label" htmlFor="node-input">
-                                {activeModal.type === 'key' ? (activeModal.node.keyLabel ? `${activeModal.node.keyLabel} (${activeModal.node.keyHelp || 'your account'}; empty = keep using PDLink)` : 'API key / token') : activeModal.type === 'email' ? activeModal.node.extraLabel : activeModal.type === 'dldomain' ? (activeModal.node.dlLink ? `Download link: use {code} where the file code goes, e.g. https://download.example.xyz/?v={code} (empty = ${activeModal.node.dlDefault || "the host's own /download/code page"}/?v=code)` : 'Download page link (base, or with {code} where the Play ID goes)') : activeModal.node.playerLink ? 'Player link (base, or with {code} where the Play ID goes)' : activeModal.node.pdlinkBox ? 'PDLink domain (e.g. https://pdlink.xyz, or with {code} where the share ID goes; empty = default)' : 'Custom proxy / mirror domain'}
+                                {activeModal.type === 'key' ? (activeModal.node.keyLabel ? `${activeModal.node.keyLabel} (${activeModal.node.keyHelp || 'your account'}; empty = keep using PDLink)` : 'API key / token') : activeModal.type === 'email' ? activeModal.node.extraLabel : activeModal.type === 'dldomain' ? (activeModal.node.dlLink ? `Download link: use {code} where the file code goes, e.g. https://download.example.xyz/?v={code} (empty = ${activeModal.node.dlDefault || "the host's own /download/code page"}/?v=code)` : 'Download page link (base, or with {code} where the Play ID goes)') : activeModal.node.playerLink ? 'Player link (base, or with {code} where the Play ID goes)' : activeModal.node.pdlinkBox ? 'Only if PDLink gives you a permanent page: write {code} where the share ID goes, e.g. https://example.com/s/{code}. Empty = the site makes a fresh temporary link at every download (recommended)' : 'Custom proxy / mirror domain'}
                             </label>
                             <div className="relative">
                                 <input
                                     id="node-input"
                                     type={activeModal.type === 'key' && !showSecret ? 'password' : 'text'}
                                     autoComplete="off"
-                                    placeholder={activeModal.type === 'key' ? 'Paste API key here...' : activeModal.type === 'email' ? (activeModal.node.extraField === 'login' ? 'Account login / username' : 'you@example.com') : activeModal.type === 'dldomain' ? (activeModal.node.dlLink ? 'https://download.example.xyz/?v={code}' : 'https://your-site.com/d   (or with {code})') : activeModal.node.playerLink ? 'https://your-player.com/e   (or with {code})' : activeModal.node.pdlinkBox ? 'https://pdlink.xyz' : 'https://cdn.yourdomain.com'}
+                                    placeholder={activeModal.type === 'key' ? 'Paste API key here...' : activeModal.type === 'email' ? (activeModal.node.extraField === 'login' ? 'Account login / username' : 'you@example.com') : activeModal.type === 'dldomain' ? (activeModal.node.dlLink ? 'https://download.example.xyz/?v={code}' : 'https://your-site.com/d   (or with {code})') : activeModal.node.playerLink ? 'https://your-player.com/e   (or with {code})' : activeModal.node.pdlinkBox ? 'https://example.com/s/{code}' : 'https://cdn.yourdomain.com'}
                                     value={inputValue}
                                     onChange={(e) => setInputValue(e.target.value)}
                                     className={`ms-input ${activeModal.type === 'key' ? 'pr-12' : ''}`}

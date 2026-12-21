@@ -115,6 +115,11 @@ export async function POST(request) {
             profileUsed = prof;
         }
 
+        // PDLink master switch (Manage Sites > PDLink box): OFF = the five PDLink hosts are not asked at all
+        // (VikingFile still goes on by itself when its own user hash is saved; that does not use PDLink)
+        const pdlinkOff = get('pdlink_active') === 'false';
+        if (pdlinkOff) activeServers = activeServers.filter((id) => !PDLINK_SERVERS.includes(id) || (id === 'vikingfile' && !!get('vikingfile_api_key')));
+
         const keys = {};
         for (const [id, workerKey] of Object.entries(KEY_MAP)) {
             if (DIRECT_HOSTS.includes(id)) continue; // FileSunny / TodayFiles / DropLoad keys stay on the site (they are used by /api/direct)
@@ -318,10 +323,12 @@ export async function POST(request) {
 
             // দেখানোর জন্য বর্তমান ডোমেইন দিয়ে লিংক বানাই (ডাটাবেজে শুধু code যায়)
             const domains = domainsFromSettings(rows);
+            domains.__origin = new URL(request.url).origin; // the PDLink link is this site's own address (/api/pdlink), so it needs the site address
             const resolved = resolveMirrors(mirrors, domains);
 
             // সেরা ডাউনলোড লিংক: আগে download-type, না থাকলে যেকোনো একটা
-            const bestDownload = resolved.find((m) => m.type === 'download') || resolved.find((m) => m.type === 'stream') || null;
+            // (a PDLink link is made fresh at every visit, so it is only the "best" link when nothing else exists)
+            const bestDownload = resolved.find((m) => m.type === 'download' && !m.dynamic) || resolved.find((m) => m.type === 'stream') || resolved.find((m) => m.type === 'download') || null;
             const best = bestDownload?.url || null;
 
             const fileResult = {

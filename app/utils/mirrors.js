@@ -50,8 +50,8 @@ export const KEY_MAP = {
     todayfiles: 'todayfiles_key',
 };
 
-// PDLink-এর শেয়ার লিংক: https://pdlink.xyz/g/<share_id>  (PDLink moved from pdlk.site; Manage Sites > PDLink changes it without a deploy)
-export const PDLINK_SHARE_BASE = 'https://pdlink.xyz/g/';
+// PDLink has no permanent share page (its API makes 1-hour links): see resolveMirror and app/utils/pdlink.js
+
 
 // {c} = Worker থেকে পাওয়া code/id
 //   type 'stream'   => প্লেয়ার/embed হয়
@@ -128,14 +128,15 @@ export function resolveMirror(m, domains = {}) {
     const code = String(m.code ?? '').trim();
 
     if (m.id === 'pdlink') {
-        // Manage Sites > PDLink > domain. "https://pdlink.xyz" -> https://pdlink.xyz/g/<id>;  with {code} in it the address is used as written (https://x.com/s/{code})
+        // PDLink has no permanent share page: its API makes a link that lasts 1 hour. So the "PDLink" link is this site's own /api/pdlink address,
+        // which asks PDLink for a fresh link each time it is opened (the download page asks the same way and lets the visitor pick a mirror).
+        // Only if PDLink ever gives a permanent page: Manage Sites > PDLink > domain, written with {code}  (https://x.com/s/{code})  and it is used as written.
         const custom = normDomain(domains.pdlink_domain);
-        // PDLink may hand back the whole share link (https://old-domain/g/<id>): with your own domain set, the share ID inside it is moved to that domain, so every old file follows
-        const shareId = isUrl(code) ? ((code.match(/\/g\/([^/?#\s]+)/) || [])[1] || '') : code;
-        if (custom && shareId) return { ...m, url: custom.includes('{code}') ? custom.replace('{code}', encodeURIComponent(shareId)) : `${custom}/g/${shareId}`, embed: null };
-        // files saved with the old PDLink address (pdlk.site/g/<id>) follow PDLink to its new domain
-        if (isUrl(code) && /^https?:\/\/(www\.)?pdlk\.site\//i.test(code) && shareId) return { ...m, url: `${PDLINK_SHARE_BASE}${shareId}`, embed: null };
-        return { ...m, url: isUrl(code) ? code : `${PDLINK_SHARE_BASE}${code}`, embed: null };
+        const shareId = isUrl(code) ? ((code.match(/\/g\/([A-Za-z0-9_-]{4,64})/) || [])[1] || '') : code;
+        if (custom && custom.includes('{code}') && shareId) return { ...m, url: custom.replace('{code}', encodeURIComponent(shareId)), embed: null };
+        if (!shareId) return { ...m, url: isUrl(code) ? code : '', embed: null };
+        const origin = String((domains && domains.__origin) || (typeof window !== 'undefined' && window.location ? window.location.origin : '') || process.env.NEXT_PUBLIC_SITE_URL || '').replace(/\/+$/, '');
+        return { ...m, url: `${origin}/api/pdlink?share=${encodeURIComponent(shareId)}&go=1`, dynamic: true, share: shareId, embed: null };
     }
 
     const cfg = SERVERS[m.id];
