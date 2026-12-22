@@ -54,6 +54,17 @@ export default function EmbedPlayer({ servers, title, downloadHref, fileId, conf
     const [ov, setOv] = useState({}); // only what THIS visitor changed
     const [partyForce, setPartyForce] = useState(false);
     const cfg = useMemo(() => parseConfig(config), [config]);
+    // the page this player is shown on, for the Source button of the download page (the browser tells the exact page, or only the site when
+    // the embedding page hides it; nothing is sent anywhere: it only travels in the Download link of this player)
+    const [hostPage, setHostPage] = useState('');
+    useEffect(() => {
+        let r = '';
+        try { r = document.referrer || ''; } catch (e) { r = ''; }
+        try { if (!r && window.location.ancestorOrigins && window.location.ancestorOrigins.length) r = window.location.ancestorOrigins[window.location.ancestorOrigins.length - 1]; } catch (e) { /* ignore */ }
+        try { if (r && new URL(r).origin === window.location.origin) r = ''; } catch (e) { r = ''; }
+        setHostPage(/^https?:\/\//i.test(r) ? r.slice(0, 900) : '');
+    }, []);
+    const dlHref = hostPage && cfg.sourceDomains && cfg.sourceDomains.length && downloadHref ? `${downloadHref}${downloadHref.includes('?') ? '&' : '?'}src=${encodeURIComponent(hostPage)}` : downloadHref;
     const can = (k) => !isLocked(cfg.locked, k);
     const prefs = useMemo(() => {
         const p = resolvePrefs(cfg, ov);
@@ -918,7 +929,7 @@ export default function EmbedPlayer({ servers, title, downloadHref, fileId, conf
                             <div className="ep-list">
                                 {prefs.download && downloadHref && (
                                     <div className="ep-dl">
-                                        <a href={downloadHref} target="_blank" rel="noopener noreferrer">{Ico.link} Download</a>
+                                        <a href={dlHref} target="_blank" rel="noopener noreferrer">{Ico.link} Download</a>
                                         <button
                                             type="button"
                                             className="ep-mini"

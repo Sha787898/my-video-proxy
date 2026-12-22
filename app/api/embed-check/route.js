@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { resolveMirrors } from '../../utils/mirrors';
+import { extrasOf } from '../../utils/playerConfig';
 
 // Used by the player's "Auto-switch server" option. It looks at ONE server's page from our side and says whether it
 // clearly shows an error (not found / deleted / host down). It can NOT see inside the video itself, so when in doubt it answers ok.
@@ -28,10 +29,9 @@ export async function POST(request) {
     const key = String(body?.key || '').slice(0, 40);
     if (!id || !key) return reply(400, { error: 'Bad request' });
 
-    if (key === 'direct' || key === 'hls') return reply(200, { ok: true, unknown: true }); // our own player reports its own failures
     const { data: file, error } = await supabase.rpc('public_file', { p_id: id });
     if (error || !file) return reply(404, { error: 'Not found' });
-    const m = resolveMirrors(file.mirrors, file.domains).find((x) => x.id === key && x.embed);
+    const m = resolveMirrors(file.mirrors, file.domains, extrasOf(file.config).hiddenServers).find((x) => x.id === key && x.embed);
     if (!m) return reply(404, { error: 'Not found' });
 
     let res;

@@ -4,7 +4,7 @@ import { use, Suspense, useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { resolveMirrors, sortByOrder, DIRECT_HOSTS } from '../../utils/mirrors';
 import { embedBase } from '../../utils/embedOrigin';
-import { parseConfig, resolvePrefs, readOverrides, saveOverrides, isLocked, themeVars, THEMES, BGS, BRANDS } from '../../utils/playerConfig';
+import { parseConfig, resolvePrefs, readOverrides, saveOverrides, isLocked, themeVars, THEMES, BGS, BRANDS, SURFACES, TEMPLATES, pickSource } from '../../utils/playerConfig';
 import { Bg3D, BrandMark } from '../../components/Bg3D';
 import { trackView } from '../../utils/trackView';
 import Mascot from '../../components/Mascot';
@@ -66,6 +66,7 @@ const Svg = {
     copy: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15V6a2 2 0 012-2h9" /></svg>,
     chev: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>,
     gear: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" /></svg>,
+    out: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4" /></svg>,
     info: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.5h.01" /></svg>,
     wrench: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M14.7 6.3a4 4 0 005.4 5.4l-9.4 9.4a2.1 2.1 0 01-3-3z" /><path d="M14.7 6.3L17 4l3 3" /></svg>,
     refresh: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12a8 8 0 10-2.3 5.6" /><path d="M20 5v5h-5" /></svg>,
@@ -214,9 +215,10 @@ function ownerClient() {
 }
 
 // PDLink gives temporary (1 hour) links, so they are asked for fresh when the visitor opens the download: /api/pdlink (the key stays in the Worker)
-async function askPdlinkLinks(share) {
+async function askPdlinkLinks(share, hide) {
     try {
-        const r = await fetch(`/api/pdlink?share=${encodeURIComponent(share)}`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(32000) });
+        const hd = Array.isArray(hide) && hide.length ? `&hide=${encodeURIComponent(hide.join(','))}` : '';
+        const r = await fetch(`/api/pdlink?share=${encodeURIComponent(share)}${hd}`, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(32000) });
         const j = await r.json();
         return j && typeof j === 'object' ? j : { ok: false, links: [] };
     } catch (e) {
@@ -244,7 +246,7 @@ function SecureModal({ mirror, onClose }) {
             if (dyn) {
                 // 1) the link is this site's own address; 2) PDLink makes a fresh link per ready mirror; 3) each of them gets the same safety check
                 setPhase('host');
-                const [res] = await Promise.all([askPdlinkLinks(mirror.share), sleep(1000)]);
+                const [res] = await Promise.all([askPdlinkLinks(mirror.share, mirror.hide), sleep(1000)]);
                 if (dead) return;
                 const good = [];
                 const bad = [];
@@ -389,28 +391,40 @@ function SecureModal({ mirror, onClose }) {
 }
 
 const CSS = `
-.dl-root { --ac: #e5383b; --ac-hi: #ff6b73; --ac-rgb: 229,56,59; --ac-tint: #ffc2c4; --ok: #22c55e; --line: rgba(255,255,255,.08); position: relative; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 84px 14px 44px; background: #0a0f18; color: #e5e7eb; font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; overflow-x: hidden; }
+.dl-root { --ac: #e5383b; --ac-hi: #ff6b73; --ac-rgb: 229,56,59; --ac-tint: #ffc2c4; --ok: #22c55e; --bg: #050608; --s-top: 4,5,8; --s-btn: 14,15,19; --s-panel: 9,10,13; --s-c1: 18,19,24; --s-c2: 8,9,12; --s-deep: 3,4,6; --line: rgba(255,255,255,.075); position: relative; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 84px 14px 44px; background: var(--bg); color: #e5e7eb; font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; overflow-x: hidden; }
 .dl-root::before { content: ''; position: fixed; top: -170px; left: 50%; width: 620px; height: 380px; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(var(--ac-rgb),.26), transparent); pointer-events: none; }
 .dl-root * { box-sizing: border-box; }
-.dl-top { position: fixed; top: 0; left: 0; right: 0; z-index: 60; height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px; background: rgba(8,12,20,.74); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+.dl-top { position: fixed; top: 0; left: 0; right: 0; z-index: 60; height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px; background: rgba(var(--s-top),.78); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
 .dl-top::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: linear-gradient(90deg, transparent, rgba(var(--ac-rgb), .7), transparent); opacity: .7; }
 .dl-top-r { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
-.dl-secure { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px 5px 10px; border-radius: 999px; font-family: inherit; font-size: 10.5px; font-weight: 600; color: #86efac; border: 1px solid rgba(34,197,94,.3); background: rgba(34,197,94,.08); cursor: pointer; transition: background .2s, border-color .2s, box-shadow .2s; -webkit-tap-highlight-color: transparent; }
-.dl-secure:hover { background: rgba(34,197,94,.16); border-color: rgba(34,197,94,.55); box-shadow: 0 0 0 4px rgba(34,197,94,.08); }
+.dl-secure { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px 5px 9px; border-radius: 999px; font-family: inherit; font-size: 10.5px; font-weight: 600; color: #d9dde6; border: 1px solid rgba(255,255,255,.11); background: rgba(255,255,255,.045); cursor: pointer; transition: background .2s, border-color .2s, box-shadow .2s; -webkit-tap-highlight-color: transparent; }
+.dl-secure > svg:first-child { color: #d9b24c; }
+.dl-secure:hover { background: rgba(255,255,255,.08); border-color: rgba(217,178,76,.5); box-shadow: 0 0 0 4px rgba(217,178,76,.07); }
 .dl-secure .chk { display: inline-flex; opacity: .7; transition: transform .2s; } .dl-secure:hover .chk { transform: translateX(2px); }
 .dl-cfg { position: relative; }
-.dl-cfg > button { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: rgba(14,20,30,.85); color: #cdd5e2; display: flex; align-items: center; justify-content: center; cursor: pointer; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: border-color .2s, transform .3s; }
+.dl-cfg > button { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: rgba(var(--s-btn),.9); color: #cdd5e2; display: flex; align-items: center; justify-content: center; cursor: pointer; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: border-color .2s, transform .3s; }
 .dl-cfg > button:hover { border-color: rgba(var(--ac-rgb), .6); transform: rotate(40deg); }
-.dl-cfg-panel { position: absolute; right: 0; top: 48px; width: min(300px, calc(100vw - 28px)); max-height: calc(100vh - 90px); overflow-y: auto; padding: 14px; border-radius: 16px; background: rgba(10,15,24,.97); border: 1px solid var(--line); box-shadow: 0 20px 50px rgba(0,0,0,.6); animation: dl-fade .18s ease both; }
+.dl-cfg-panel { position: absolute; right: 0; top: 48px; width: min(300px, calc(100vw - 28px)); max-height: calc(100vh - 90px); overflow-y: auto; padding: 14px; border-radius: 16px; background: rgba(var(--s-panel),.98); border: 1px solid var(--line); box-shadow: 0 20px 50px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.04); animation: dl-fade .18s ease both; }
 .dl-cfg-panel h4 { margin: 0 0 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #8e9bb0; }
 .dl-seg { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .dl-seg button { flex: 1 1 28%; min-height: 36px; border-radius: 9px; border: 1px solid var(--line); background: rgba(255,255,255,.04); color: #cdd5e2; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .dl-seg button.on { border-color: rgba(var(--ac-rgb), .65); background: rgba(var(--ac-rgb), .16); color: var(--ac-tint); }
+.dl-tpls { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 14px; }
+.dl-tpl { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 11px; border: 1px solid var(--line); background: rgba(255,255,255,.03); color: #cdd5e2; font-family: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; text-align: left; transition: border-color .2s, background .2s; -webkit-tap-highlight-color: transparent; }
+.dl-tpl:hover { border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.06); }
+.dl-tpl.on { border-color: rgba(var(--ac-rgb), .7); background: rgba(var(--ac-rgb), .13); color: #fff; }
+.dl-tpl i { position: relative; flex-shrink: 0; width: 34px; height: 24px; border-radius: 7px; border: 1px solid; overflow: hidden; }
+.dl-tpl i b { position: absolute; right: 5px; bottom: 5px; width: 10px; height: 4px; border-radius: 3px; }
+.dl-tpl span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-tones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px; }
+.dl-tone { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 5px 2px 4px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: #aab4c5; font-family: inherit; font-size: 9.5px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.dl-tone i { width: 100%; height: 22px; border-radius: 7px; border: 1px solid rgba(255,255,255,.1); }
+.dl-tone.on { border-color: rgba(var(--ac-rgb), .75); color: #fff; box-shadow: 0 0 0 2px rgba(var(--ac-rgb), .18); }
 .dl-sws { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .dl-sw { position: relative; width: 28px; height: 28px; border-radius: 50%; border: 2px solid rgba(255,255,255,.14); cursor: pointer; padding: 0; overflow: hidden; }
 .dl-sw.on { border-color: #fff; box-shadow: 0 0 0 2px rgba(var(--ac-rgb), .55); }
 .dl-sw input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
-.dl-card { position: relative; width: 100%; max-width: 560px; align-self: center; z-index: 1; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); padding: 18px; border-radius: 18px; background: linear-gradient(180deg, rgba(18,26,40,.88), rgba(9,13,21,.92)); border: 1px solid var(--line); border-top-color: rgba(var(--ac-rgb),.45); box-shadow: 0 24px 60px rgba(0,0,0,.6); animation: dl-in .4s ease backwards; }
+.dl-card { position: relative; width: 100%; max-width: 560px; align-self: center; z-index: 1; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); padding: 18px; border-radius: 18px; background: linear-gradient(180deg, rgba(var(--s-c1),.9), rgba(var(--s-c2),.94)); border: 1px solid var(--line); border-top-color: rgba(var(--ac-rgb),.45); box-shadow: 0 24px 70px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.045); animation: dl-in .4s ease backwards; }
 .dl-card::after { content: ''; position: absolute; top: -1px; left: 24px; right: 24px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--ac-hi), transparent); background-size: 220% 100%; animation: dl-line 3.4s linear infinite; pointer-events: none; }
 @keyframes dl-line { from { background-position: 220% 0; } to { background-position: -120% 0; } }
 .dl-main { overflow: hidden; }
@@ -453,7 +467,7 @@ const CSS = `
   .dl-main { min-height: 54px; font-size: 15px; }
   .dl-foot { text-align: center; }
 }
-.dl-watch { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; aspect-ratio: 16 / 9; margin-top: 14px; border-radius: 14px; border: 1px solid var(--line); background: radial-gradient(circle at 50% 40%, rgba(var(--ac-rgb),.22), rgba(7,11,18,.9) 70%); color: #fff; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: border-color .2s, transform .2s; }
+.dl-watch { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; aspect-ratio: 16 / 9; margin-top: 14px; border-radius: 14px; border: 1px solid var(--line); background: radial-gradient(circle at 50% 40%, rgba(var(--ac-rgb),.22), rgba(var(--s-deep),.92) 70%); color: #fff; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: border-color .2s, transform .2s; }
 .dl-watch:hover { border-color: rgba(var(--ac-rgb),.6); transform: translateY(-1px); }
 .dl-watch .pl { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(var(--ac-rgb),.4); border: 1px solid rgba(var(--ac-rgb),.5); }
 .dl-frame { width: 100%; aspect-ratio: 16 / 9; margin-top: 14px; border: 1px solid var(--line); border-radius: 14px; background: #000; overflow: hidden; }
@@ -481,7 +495,7 @@ const CSS = `
 
 .dl-back { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.68); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); animation: dl-fade .2s ease both; }
 @keyframes dl-fade { from { opacity: 0; } to { opacity: 1; } }
-.dl-modal { width: min(420px, 100%); max-height: 100%; overflow-y: auto; padding: 22px 20px 18px; text-align: center; border-radius: 20px; background: linear-gradient(180deg, rgba(18,26,40,.97), rgba(9,13,21,.98)); border: 1px solid var(--line); border-top-color: rgba(var(--ac-rgb),.55); box-shadow: 0 30px 80px rgba(0,0,0,.7); animation: dl-pop .28s cubic-bezier(.2,.9,.3,1) both; }
+.dl-modal { width: min(420px, 100%); max-height: 100%; overflow-y: auto; padding: 22px 20px 18px; text-align: center; border-radius: 20px; background: linear-gradient(180deg, rgba(var(--s-c1),.98), rgba(var(--s-c2),.99)); border: 1px solid var(--line); border-top-color: rgba(var(--ac-rgb),.55); box-shadow: 0 30px 80px rgba(0,0,0,.72), inset 0 1px 0 rgba(255,255,255,.04); animation: dl-pop .28s cubic-bezier(.2,.9,.3,1) both; }
 @keyframes dl-pop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
 .dl-shield { width: 56px; height: 56px; margin: 0 auto 10px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--ac-tint); background: rgba(var(--ac-rgb),.16); border: 1px solid rgba(var(--ac-rgb),.4); animation: dl-pulse 1.8s ease-in-out infinite; }
 .dl-shield.ok { color: #4ade80; background: rgba(34,197,94,.12); border-color: rgba(34,197,94,.4); animation: none; }
@@ -539,8 +553,9 @@ const CSS = `
 .dl-chip.d svg { opacity: .8; }
 .dl-chip.i { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-family: inherit; color: var(--ac-tint); border-color: rgba(var(--ac-rgb),.4); background: rgba(var(--ac-rgb),.12); transition: background .2s, transform .2s; }
 .dl-chip.i:hover { background: rgba(var(--ac-rgb),.24); transform: translateY(-1px); }
+a.dl-chip.i { text-decoration: none; }
 /* ---- Metadata popup ---- */
-.dl-meta { position: relative; width: min(560px, 100%); max-height: 100%; display: flex; flex-direction: column; border-radius: 20px; background: linear-gradient(180deg, rgba(18,26,40,.98), rgba(9,13,21,.99)); border: 1px solid var(--line); border-top-color: rgba(var(--ac-rgb),.55); box-shadow: 0 30px 80px rgba(0,0,0,.7); animation: dl-pop .28s cubic-bezier(.2,.9,.3,1) both; overflow: hidden; }
+.dl-meta { position: relative; width: min(560px, 100%); max-height: 100%; display: flex; flex-direction: column; border-radius: 20px; background: linear-gradient(180deg, rgba(var(--s-c1),.98), rgba(var(--s-c2),.99)); border: 1px solid var(--line); border-top-color: rgba(var(--ac-rgb),.55); box-shadow: 0 30px 80px rgba(0,0,0,.72), inset 0 1px 0 rgba(255,255,255,.04); animation: dl-pop .28s cubic-bezier(.2,.9,.3,1) both; overflow: hidden; }
 .dl-meta-h { display: flex; align-items: center; gap: 11px; padding: 14px 14px 12px 16px; border-bottom: 1px solid var(--line); }
 .dl-meta-ic { width: 34px; height: 34px; border-radius: 11px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--ac-hi, #ff8a8f); background: rgba(var(--ac-rgb),.14); border: 1px solid rgba(var(--ac-rgb),.3); }
 .dl-meta-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
@@ -591,10 +606,10 @@ const CSS = `
 .dl-rep-open { margin-top: 12px; width: 100%; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; border: 1px dashed rgba(var(--ac-rgb),.45); background: rgba(var(--ac-rgb),.06); color: #e6e9ef; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
 .dl-vlcnote { margin: 8px 2px 0; font-size: 11.5px; color: #9aa6b8; }
 .dl-tr-name { width: 100%; min-width: 0; height: 30px; padding: 0 6px; margin: 0 0 4px -6px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: #fff; font: inherit; font-size: 13.5px; font-weight: 700; }
-.dl-tr-name:hover { border-color: rgba(255,255,255,.14); } .dl-tr-name:focus { outline: none; border-color: rgba(var(--ac-rgb),.6); background: rgba(8,12,20,.8); }
+.dl-tr-name:hover { border-color: rgba(255,255,255,.14); } .dl-tr-name:focus { outline: none; border-color: rgba(var(--ac-rgb),.6); background: rgba(var(--s-top),.85); }
 .dl-tr-chips { display: flex; flex-wrap: wrap; gap: 4px; } .dl-tr-chips em { font-style: normal; font-size: 10.5px; font-weight: 800; padding: 3px 7px; border-radius: 7px; background: rgba(255,255,255,.08); color: #aab6c8; }
 .dl-tr-chips em.hi { background: rgba(var(--ac-rgb),.22); color: #ffd0d3; }
-.dl-tr-form textarea { padding: 10px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,.12); background: rgba(8,12,20,.8); color: #fff; font: inherit; font-size: 12.5px; line-height: 1.5; min-width: 0; resize: vertical; }
+.dl-tr-form textarea { padding: 10px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,.12); background: rgba(var(--s-top),.85); color: #fff; font: inherit; font-size: 12.5px; line-height: 1.5; min-width: 0; resize: vertical; }
 .dl-tr-h { margin: 14px 0 6px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #aab4c5; } .dl-tr-h small { opacity: .7; }
 .dl-tr-e { margin: 6px 0; font-size: 12px; color: #8e9bb0; line-height: 1.5; text-align: left; }
 .dl-tr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -602,14 +617,14 @@ const CSS = `
 .dl-tr-n { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; } .dl-tr-n b { font-size: 13px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .dl-tr-n small { font-size: 11px; color: #8e9bb0; }
 .dl-tr-a { display: flex; gap: 4px; } .dl-tr-a button { width: 34px; height: 34px; border-radius: 9px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); color: #d6dce8; cursor: pointer; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; } .dl-tr-a button:disabled { opacity: .35; cursor: default; } .dl-tr-a button.x:hover { background: rgba(239,68,68,.2); }
 .dl-tr-form { display: flex; flex-direction: column; gap: 8px; }
-.dl-tr-form textarea { padding: 10px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,.12); background: rgba(8,12,20,.8); color: #fff; font: inherit; font-size: 13px; min-width: 0; resize: vertical; line-height: 1.5; }
+.dl-tr-form textarea { padding: 10px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,.12); background: rgba(var(--s-top),.85); color: #fff; font: inherit; font-size: 13px; min-width: 0; resize: vertical; line-height: 1.5; }
 .dl-tr-name { width: 100%; min-width: 0; padding: 2px 0; border: 0; border-bottom: 1px dashed transparent; background: transparent; color: #fff; font: inherit; font-size: 13.5px; font-weight: 700; outline: 0; }
 .dl-tr-name:hover, .dl-tr-name:focus { border-bottom-color: rgba(255,255,255,.3); }
 .dl-tr-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .dl-tr-chips em { font-style: normal; font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.08); color: #aab6c8; }
 .dl-tr-chips em.hi { background: rgba(var(--ac-rgb),.22); color: #fecaca; }
 .dl-rep-note span { display: block; }
-.dl-tr-form input { height: 42px; padding: 0 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,.12); background: rgba(8,12,20,.8); color: #fff; font: inherit; font-size: 13px; min-width: 0; }
+.dl-tr-form input { height: 42px; padding: 0 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,.12); background: rgba(var(--s-top),.85); color: #fff; font: inherit; font-size: 13px; min-width: 0; }
 .dl-tr-seg { display: flex; gap: 4px; padding: 3px; border-radius: 11px; background: rgba(255,255,255,.05); } .dl-tr-seg button { flex: 1; height: 34px; border: 0; border-radius: 9px; background: transparent; color: #9aa6b8; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; } .dl-tr-seg button.on { background: rgba(var(--ac-rgb),.25); color: #fff; }
 .dl-tr-add { height: 42px; border-radius: 11px; border: 1px dashed rgba(var(--ac-rgb),.5); background: rgba(var(--ac-rgb),.08); color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
 .dl-rep-open:hover { background: rgba(var(--ac-rgb),.14); }
@@ -629,7 +644,9 @@ function FileDownloadContent({ params }) {
     const [cfgOpen, setCfgOpen] = useState(false);
     const [copied, setCopied] = useState(false);
     const [metaOpen, setMetaOpen] = useState(false);
+    const [srcRaw, setSrcRaw] = useState(''); // the page the visitor came from (the embed passes it as ?src=...; a direct visit uses the browser's referrer)
     const [secOpen, setSecOpen] = useState(false);
+    const secRef = useRef(null);
     const [repOpen, setRepOpen] = useState(false);
     const [trkOpen, setTrkOpen] = useState(false);
     const [vlcNote, setVlcNote] = useState('');
@@ -652,7 +669,7 @@ function FileDownloadContent({ params }) {
     useEffect(() => { if (id && id !== 'default') trackView(id, 'page'); }, [id]);
     const cfgObj = parseConfig(file && file.config);
     const prefs = resolvePrefs(cfgObj, ov);
-    const vars = themeVars(prefs);
+    const vars = themeVars(prefs, true);
     const can = (k) => !isLocked(cfgObj.locked, k);
     const patch = (p) => {
         const ok = {};
@@ -660,7 +677,7 @@ function FileDownloadContent({ params }) {
         if (!Object.keys(ok).length) return;
         setOv((prev) => { const next = { ...prev, ...ok }; saveOverrides(next); return next; });
     };
-    const anyOpen = can('theme') || can('bg') || can('brand') || can('anim') || can('mascot');
+    const anyOpen = can('theme') || can('surface') || can('bg') || can('brand') || can('anim') || can('mascot');
 
     useEffect(() => {
         let dead = false;
@@ -674,7 +691,16 @@ function FileDownloadContent({ params }) {
         return () => { dead = true; };
     }, [id]);
 
-    const mirrors = resolveMirrors(file?.mirrors, file?.domains).filter((m) => m.url);
+    useEffect(() => {
+        let v = '';
+        try { v = new URLSearchParams(window.location.search).get('src') || ''; } catch (e) { v = ''; }
+        if (!v) { try { const r = document.referrer || ''; if (r && new URL(r).origin !== window.location.origin) v = r; } catch (e) { v = ''; } }
+        setSrcRaw(String(v).slice(0, 900));
+    }, [id]);
+    // "Source": back to the page the embed was on if it is one of the owner's sites, else to the owner's first site (nothing when the owner listed none)
+    const source = pickSource(srcRaw, cfgObj.sourceDomains);
+
+    const mirrors = resolveMirrors(file?.mirrors, file?.domains, cfgObj.hiddenServers).filter((m) => m.url);
     // one row per server: a server that has its own download row (Abyss, FileSunny, TodayFiles, VidShared) is listed once, as a download.
     // Its stream copy still plays in the player above; it just is not repeated in this list.
     const dlOnly = new Set(mirrors.filter((m) => String(m.id).endsWith('_dl')).map((m) => String(m.id).slice(0, -3)));
@@ -686,7 +712,7 @@ function FileDownloadContent({ params }) {
     const q = parseQuality(file?.name);
     const streamN = listed.filter((m) => m.type === 'stream').length;
     const copyPage = async () => {
-        try { await navigator.clipboard.writeText(window.location.href); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch (e) { /* ignore */ }
+        try { const u = new URL(window.location.href); u.searchParams.delete('src'); await navigator.clipboard.writeText(u.href); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch (e) { /* ignore */ }
     };
     const fmt = file ? parseFormat(file.name, file.mime) : parseFormat('');
     const addedRaw = file ? (file.created_at || file.date) : '';
@@ -720,11 +746,27 @@ function FileDownloadContent({ params }) {
                 <header className="dl-top">
                     <BrandMark name={prefs.brandName} anim={prefs.brand} animate={prefs.anim !== false} size={26} fontSize={14} />
                     <div className="dl-top-r">
-                        <button type="button" className="dl-secure" onClick={() => setSecOpen(true)} aria-haspopup="dialog" aria-label="Page security: see what is checked">{Svg.lockS}<span className="tx">Secure page</span><span className="chk">{Svg.chev}</span></button>
+                        <button type="button" ref={secRef} className="dl-secure" onClick={() => setSecOpen(true)} aria-haspopup="dialog" aria-label="Page security: see what is checked">{Svg.lockS}<span className="tx">Secure page</span><span className="chk">{Svg.chev}</span></button>
                 {file && anyOpen && (
                 <div className="dl-cfg">
                     {cfgOpen && (
                         <div className="dl-cfg-panel" role="dialog" aria-label="Page style">
+                            {(can('theme') || can('surface') || can('bg')) && (<>
+                                <h4>Templates</h4>
+                                <div className="dl-tpls">
+                                    {TEMPLATES.map((t) => {
+                                        const sf = SURFACES.find((x) => x.id === t.surface) || SURFACES[0];
+                                        const th = THEMES.find((x) => x.id === t.theme) || THEMES[0];
+                                        const on = prefs.theme === t.theme && prefs.surface === t.surface && prefs.bg === t.bg;
+                                        return (
+                                            <button key={t.id} type="button" className={`dl-tpl ${on ? 'on' : ''}`} title={t.name} onClick={() => patch({ ...(can('theme') ? { theme: t.theme } : {}), ...(can('surface') ? { surface: t.surface } : {}), ...(can('bg') ? { bg: t.bg } : {}) })}>
+                                                <i style={{ background: `linear-gradient(135deg, rgb(${sf.c1}) 0%, ${sf.bg} 70%)`, borderColor: `rgba(${th.rgb},.55)` }}><b style={{ background: th.ac, boxShadow: `0 0 10px rgba(${th.rgb},.7)` }} /></i>
+                                                <span>{t.name}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </>)}
                             {can('theme') && (<>
                                 <h4>Colour</h4>
                                 <div className="dl-sws">
@@ -734,6 +776,16 @@ function FileDownloadContent({ params }) {
                                     <label className={`dl-sw ${prefs.theme === 'custom' ? 'on' : ''}`} title="Custom colour" style={{ background: 'conic-gradient(#e5383b,#f59e0b,#10b981,#06b6d4,#8b5cf6,#ec4899,#e5383b)' }}>
                                         <input type="color" value={prefs.customColor} onChange={(e) => patch({ theme: 'custom', customColor: e.target.value })} aria-label="Custom colour" />
                                     </label>
+                                </div>
+                            </>)}
+                            {can('surface') && (<>
+                                <h4>Background tone</h4>
+                                <div className="dl-tones">
+                                    {SURFACES.map((x) => (
+                                        <button key={x.id} type="button" className={`dl-tone ${prefs.surface === x.id ? 'on' : ''}`} title={`${x.name} · ${x.note}`} aria-label={x.name} onClick={() => patch({ surface: x.id })}>
+                                            <i style={{ background: `linear-gradient(135deg, rgb(${x.c1}), ${x.bg})` }} /><span>{x.name}</span>
+                                        </button>
+                                    ))}
                                 </div>
                             </>)}
                             {can('bg') && (<>
@@ -796,6 +848,7 @@ function FileDownloadContent({ params }) {
                                     <span className="dl-chip">ID {id}</span>
                                     {shortDate && <span className="dl-chip d" title={`Added ${addedTxt}${agoTxt ? ` · ${agoTxt}` : ''}`}>{Svg.clock}{shortDate}</span>}
                                     <button type="button" className="dl-chip i" onClick={() => setMetaOpen(true)} aria-haspopup="dialog">{Svg.info}Metadata</button>
+                                    {source && <a className="dl-chip i" href={source.url} rel="noopener" referrerPolicy="no-referrer" title={source.own ? `Back to ${source.host}` : `Go to ${source.host}`}>{Svg.out}Source</a>}
                                 </div>
                             </div>
                         </header>
@@ -872,7 +925,7 @@ function FileDownloadContent({ params }) {
             {repOpen && <RepairModal id={id} onClose={() => setRepOpen(false)} onDone={() => { try { window.dispatchEvent(new Event('ms-refresh')); } catch (e) { /* ignore */ } }} />}
             {trkOpen && <TracksModal id={id} onClose={() => setTrkOpen(false)} />}
             {metaOpen && file && <FileMeta file={file} id={id} rows={metaRows} onClose={() => setMetaOpen(false)} />}
-            {secOpen && <SecureInfo id={id} urls={listed.filter((m) => !m.dynamic).map((m) => m.url)} onClose={() => setSecOpen(false)} />}
+            {secOpen && <SecureInfo id={id} anchorRef={secRef} urls={listed.filter((m) => !m.dynamic).map((m) => m.url)} onClose={() => setSecOpen(false)} />}
             {file && <Mascot config={file.config ?? null} page="download" />}
         </div>
     );
@@ -880,7 +933,7 @@ function FileDownloadContent({ params }) {
 
 export default function FileDownloadPage({ params }) {
     return (
-        <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a0f18', color: '#8e9bb0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>Loading...</div>}>
+        <Suspense fallback={<div style={{ minHeight: '100vh', background: '#050608', color: '#8e9bb0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>Loading...</div>}>
             <FileDownloadContent params={params} />
         </Suspense>
     );

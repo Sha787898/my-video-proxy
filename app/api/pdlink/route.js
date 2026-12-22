@@ -16,7 +16,9 @@ export async function GET(request) {
     const share = (u.searchParams.get('share') || '').trim();
     if (!/^[A-Za-z0-9_-]{4,64}$/.test(share)) return NextResponse.json({ ok: false, error: 'Bad share id' }, { status: 400 });
     const out = await askPdlink(share, true);
-    const links = out.ok ? (out.links || []).map((l) => ({ id: l.id, name: PD_NAMES[l.id] || l.id, url: l.url })) : [];
+    // &hide=gofile,cloud : hosts the owner switched off in Manage Sites ("Show on pages") are not offered
+    const hide = new Set(String(u.searchParams.get('hide') || '').split(',').map((x) => x.trim()).filter((x) => PD_NAMES[x]));
+    const links = out.ok ? (out.links || []).filter((l) => !hide.has(l.id)).map((l) => ({ id: l.id, name: PD_NAMES[l.id] || l.id, url: l.url })) : [];
 
     if (u.searchParams.get('go')) {
         if (links[0]) return new NextResponse(null, { status: 302, headers: { Location: links[0].url, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' } });
@@ -27,7 +29,7 @@ export async function GET(request) {
         );
     }
     return NextResponse.json(
-        { ok: out.ok, links, waiting: out.ok ? (out.waiting || []).map((id) => PD_NAMES[id] || id) : [], status: out.ok ? out.status || '' : '', error: out.ok ? '' : 'This download could not be prepared right now.' },
+        { ok: out.ok, links, waiting: out.ok ? (out.waiting || []).filter((id) => !hide.has(id)).map((id) => PD_NAMES[id] || id) : [], status: out.ok ? out.status || '' : '', error: out.ok ? '' : 'This download could not be prepared right now.' },
         { headers: { 'Cache-Control': 'no-store' } }
     );
 }

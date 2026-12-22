@@ -6,7 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import Sidebar from '../components/Sidebar';
 import { IconPlay, IconActivity, IconCheck, IconLock, IconRefresh, IconInfo, IconAlert } from '../components/Icons';
 import {
-    THEMES, LOADERS, LOOKS, WAITS, BGS, BRANDS, FACTORY, SETTING_ROWS, parseConfig, extrasOf, resolvePrefs, themeVars,
+    THEMES, SURFACES, TEMPLATES, LOADERS, LOOKS, WAITS, BGS, BRANDS, FACTORY, SETTING_ROWS, parseConfig, extrasOf, resolvePrefs, themeVars, cleanSourceList,
 } from '../utils/playerConfig';
 import { MASCOTS } from '../utils/mascots';
 import { Bg3D, BrandMark } from '../components/Bg3D';
@@ -120,14 +120,65 @@ function Preview({ prefs }) {
 
 // one setting: label + control on the left, "visitors can change" switch on the right
 function PagePreview({ prefs }) {
-    const vars = themeVars(prefs);
+    const vars = themeVars(prefs, true);
     return (
-        <div style={vars} className="relative h-44 rounded-2xl border border-white/10 overflow-hidden bg-[#0a0f18]">
+        <div style={{ ...vars, background: 'var(--bg)' }} className="relative h-44 rounded-2xl border border-white/10 overflow-hidden">
             <Bg3D contained kind={prefs.bg} rgb={vars['--ac-rgb']} animate={prefs.anim !== false} />
             <div className="relative z-10 h-full flex flex-col items-center justify-center gap-3 px-3">
                 <BrandMark name={prefs.brandName} anim={prefs.brand} animate={prefs.anim !== false} size={24} fontSize={13} />
                 <span className="px-5 h-9 rounded-lg flex items-center text-[12px] font-bold text-white" style={{ background: 'linear-gradient(180deg, rgba(var(--ac-rgb),.6), rgba(var(--ac-rgb),.35))', border: '1px solid rgba(var(--ac-rgb),.6)' }}>Download</span>
             </div>
+        </div>
+    );
+}
+
+// background tone picker
+function Tones({ value, onPick }) {
+    return (
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+            {SURFACES.map((x) => (
+                <button
+                    key={x.id}
+                    type="button"
+                    onClick={() => onPick(x.id)}
+                    title={`${x.name} · ${x.note}`}
+                    aria-label={x.name}
+                    className="flex flex-col items-center gap-1.5 p-1.5 rounded-xl border transition min-w-0"
+                    style={{ borderColor: value === x.id ? 'rgba(96,165,250,.8)' : 'rgba(255,255,255,.1)', background: value === x.id ? 'rgba(59,130,246,.1)' : 'transparent' }}
+                >
+                    <span className="block w-full h-8 rounded-lg border border-white/10" style={{ background: `linear-gradient(135deg, rgb(${x.c1}), ${x.bg})` }} />
+                    <span className="text-[11px] font-semibold" style={{ color: value === x.id ? '#fff' : '#94a3b8' }}>{x.name}</span>
+                </button>
+            ))}
+        </div>
+    );
+}
+
+// one-click templates: accent + tone + 3D background together
+function Templates({ cur, onPick }) {
+    return (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {TEMPLATES.map((t) => {
+                const sf = SURFACES.find((x) => x.id === t.surface) || SURFACES[0];
+                const th = THEMES.find((x) => x.id === t.theme) || THEMES[0];
+                const on = cur.theme === t.theme && cur.surface === t.surface && cur.bg === t.bg;
+                return (
+                    <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => onPick(t)}
+                        className="text-left rounded-xl border overflow-hidden transition"
+                        style={{ borderColor: on ? 'rgba(96,165,250,.8)' : 'rgba(255,255,255,.1)', boxShadow: on ? '0 0 0 2px rgba(59,130,246,.22)' : 'none' }}
+                    >
+                        <span className="block h-12 relative" style={{ background: `linear-gradient(135deg, rgb(${sf.c1}) 0%, ${sf.bg} 75%)` }}>
+                            <span className="absolute left-2.5 bottom-2.5 h-1.5 w-9 rounded-full" style={{ background: th.ac, boxShadow: `0 0 12px rgba(${th.rgb},.75)` }} />
+                            <span className="absolute left-2.5 top-2.5 h-1 w-6 rounded-full bg-white/20" />
+                            <span className="absolute right-2.5 top-2.5 h-3 w-3 rounded-full" style={{ background: `rgba(${th.rgb},.35)`, border: `1px solid rgba(${th.rgb},.8)` }} />
+                        </span>
+                        <span className="block px-2.5 py-1.5 text-[12px] font-semibold text-slate-200 bg-white/[0.03]">{t.name}</span>
+                    </button>
+                );
+            })}
         </div>
     );
 }
@@ -160,6 +211,7 @@ export default function PlayerSettingsPage() {
     const [saving, setSaving] = useState(false);
     const [msg, setMsg] = useState(null); // { ok, text }
     const [btns, setBtns] = useState({ vlcPlayer: true, vlcPage: true }); // extra buttons the admin can switch off
+    const [srcText, setSrcText] = useState(''); // "Source" sites, one per line (first = where visitors go when the embed is on somebody else's site)
 
     useEffect(() => {
         let dead = false;
@@ -176,13 +228,15 @@ export default function PlayerSettingsPage() {
             setLocked(cfg.locked);
             const b = { vlcPlayer: cfg.vlcPlayer, vlcPage: cfg.vlcPage };
             setBtns(b);
-            setSavedJson(JSON.stringify({ d, l: cfg.locked, b }));
+            const st = cfg.sourceDomains.join('\n');
+            setSrcText(st);
+            setSavedJson(JSON.stringify({ d, l: cfg.locked, b, s: st }));
             setLoading(false);
         })();
         return () => { dead = true; };
     }, [router]);
 
-    const dirty = useMemo(() => JSON.stringify({ d: defaults, l: locked, b: btns }) !== savedJson, [defaults, locked, btns, savedJson]);
+    const dirty = useMemo(() => JSON.stringify({ d: defaults, l: locked, b: btns, s: srcText }) !== savedJson, [defaults, locked, btns, srcText, savedJson]);
     const preview = useMemo(() => resolvePrefs({ defaults, locked }, {}), [defaults, locked]);
 
     const setDef = (patch) => { setMsg(null); setDefaults((d) => ({ ...d, ...patch })); };
@@ -201,15 +255,18 @@ export default function PlayerSettingsPage() {
         setMsg(null);
         // keep the server order / default player / Direct switch that Manage Sites saved in the same JSON
         const { data: cur } = await supabase.from('settings').select('value').eq('user_id', user.id).eq('key', CONFIG_KEY).maybeSingle();
-        const payload = JSON.stringify({ defaults, locked, ...extrasOf(cur && cur.value), vlcPlayer: btns.vlcPlayer, vlcPage: btns.vlcPage });
+        const sourceDomains = cleanSourceList(srcText);
+        const payload = JSON.stringify({ defaults, locked, ...extrasOf(cur && cur.value), vlcPlayer: btns.vlcPlayer, vlcPage: btns.vlcPage, sourceDomains });
         const { error } = await supabase.from('settings').upsert({ user_id: user.id, key: CONFIG_KEY, value: payload }, { onConflict: 'user_id,key' });
         setSaving(false);
         if (error) { setMsg({ ok: false, text: `Could not save: ${error.message}` }); return; }
-        setSavedJson(JSON.stringify({ d: defaults, l: locked, b: btns }));
+        const st = sourceDomains.join('\n');
+        setSrcText(st);
+        setSavedJson(JSON.stringify({ d: defaults, l: locked, b: btns, s: st }));
         setMsg({ ok: true, text: 'Saved. Player and download pages use it right away.' });
     };
 
-    const factory = () => { setMsg(null); setDefaults({ ...FACTORY }); setLocked({}); setBtns({ vlcPlayer: true, vlcPage: true }); };
+    const factory = () => { setMsg(null); setDefaults({ ...FACTORY }); setLocked({}); setBtns({ vlcPlayer: true, vlcPage: true }); }; // (the Source sites are kept: they are not a look setting)
 
     if (loading) {
         return (
@@ -260,11 +317,19 @@ export default function PlayerSettingsPage() {
                         <div className="space-y-5 min-w-0">
                             <section className="ms-card p-4 sm:p-5">
                                 <h2 className="ms-h2 mb-1">Look</h2>
+                                <div className="pt-3 pb-4 border-b border-white/[0.06] space-y-2.5">
+                                    <div>
+                                        <p className="text-sm font-semibold text-white">Templates</p>
+                                        <p className="ms-muted text-xs">One click sets the theme colour, the background tone and the 3D background together. You can still change each one below.</p>
+                                    </div>
+                                    <Templates cur={defaults} onPick={(t) => setDef({ theme: t.theme, surface: t.surface, bg: t.bg })} />
+                                </div>
                                 {SETTING_ROWS.look.map((r) => (
                                     <Row key={r.key} title={r.label} desc={r.desc} locked={!!locked[r.key]} onLock={(v) => setLock(r.key, v)}>
                                         {r.key === 'theme' && (
                                             <Swatches value={defaults.theme} custom={defaults.customColor} onPick={(id) => setDef({ theme: id })} onCustom={(c) => setDef({ theme: 'custom', customColor: c })} />
                                         )}
+                                        {r.key === 'surface' && <Tones value={defaults.surface} onPick={(v) => setDef({ surface: v })} />}
                                         {r.key === 'look' && <Seg value={defaults.look} options={LOOKS} onChange={(v) => setDef({ look: v })} />}
                                         {r.key === 'loader' && <Seg value={defaults.loader} options={LOADERS} onChange={(v) => setDef({ loader: v })} />}
                                         {r.key === 'anim' && behaveToggle(r)}
@@ -342,6 +407,35 @@ export default function PlayerSettingsPage() {
                                     </div>
                                 </div>
                                 <style>{`.ps-btnrow { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid rgba(255,255,255,.07); } .ps-btnrow:first-of-type { border-top: 0; } .ps-btnrow b { display: block; font-size: 13px; color: #fff; } .ps-btnrow span { display: block; font-size: 12px; color: #8e9bb0; margin-top: 2px; line-height: 1.45; } @media (max-width: 520px) { .ps-btnrow { align-items: flex-start; flex-direction: column; } }`}</style>
+                            </section>
+
+                            <section className="ms-card p-4 sm:p-5">
+                                <h2 className="ms-h2 mb-1">Source</h2>
+                                <p className="ms-muted text-xs mb-3">
+                                    The <b>Source</b> button on the download page (next to Metadata) takes a visitor back to the page where they found the video.
+                                    Write <b>your own sites</b> here, one per line. If the player was opened on one of them, Source goes to that exact page.
+                                    If somebody else put your embed on their site, Source goes to the <b>first line</b> instead, so their page gets no visitors from your button.
+                                    The video itself still plays everywhere. Leave empty to hide the Source button.
+                                </p>
+                                <textarea
+                                    className="ms-input ps-src"
+                                    rows={3}
+                                    value={srcText}
+                                    onChange={(e) => { setMsg(null); setSrcText(e.target.value.slice(0, 1200)); }}
+                                    placeholder={'https://yoursite.com\nhttps://blog.yoursite.com'}
+                                    spellCheck={false}
+                                    autoCapitalize="off"
+                                    aria-label="Your Source sites, one per line"
+                                />
+                                {(() => {
+                                    const list = cleanSourceList(srcText);
+                                    return (
+                                        <p className="ms-muted text-xs mt-2">
+                                            {list.length ? <>Home page for other sites&apos; embeds: <b>{list[0]}</b>{list.length > 1 ? ` · +${list.length - 1} more of yours` : ''}</> : 'No Source site yet: the button is hidden.'}
+                                        </p>
+                                    );
+                                })()}
+                                <style>{`.ps-src { width: 100%; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; }`}</style>
                             </section>
                         </div>
 

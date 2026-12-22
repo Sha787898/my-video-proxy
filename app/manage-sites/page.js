@@ -66,7 +66,8 @@ export default function ManageSitesPage() {
     const [inputValue, setInputValue] = useState('');
     const [saveStatus, setSaveStatus] = useState('');
     const [showSecret, setShowSecret] = useState(false);
-    const [extras, setExtras] = useState({ order: [], defaultPlayer: '', direct: true });
+    const [hideSel, setHideSel] = useState(''); // server picked in the "Show / hide on pages" list
+    const [extras, setExtras] = useState({ order: [], defaultPlayer: '', direct: true, hiddenServers: [] });
 
     useEffect(() => {
         async function checkAuthAndFetch() {
@@ -152,7 +153,7 @@ export default function ManageSitesPage() {
             const { data: cur } = await supabase.from('settings').select('value').eq('user_id', user.id).eq('key', CONFIG_KEY).maybeSingle();
             let o = {};
             try { o = JSON.parse((cur && cur.value) || '{}') || {}; } catch (e) { o = {}; }
-            const payload = JSON.stringify({ ...o, order: next.order, defaultPlayer: next.defaultPlayer, direct: next.direct });
+            const payload = JSON.stringify({ ...o, order: next.order, defaultPlayer: next.defaultPlayer, direct: next.direct, hiddenServers: next.hiddenServers || [] });
             const { error } = await supabase.from('settings').upsert({ user_id: user.id, key: CONFIG_KEY, value: payload }, { onConflict: 'user_id,key' });
             if (error) throw error;
             setSaveStatus('Saved. Player and download pages use it right away.');
@@ -160,6 +161,15 @@ export default function ManageSitesPage() {
         } catch (e) {
             alert('Failed to save: ' + (e.message || 'try again'));
         }
+    };
+
+    // "Show on pages": off = this server's links (old ones too) are hidden from the download page and the player. Nothing is deleted.
+    const toggleShown = (id) => {
+        const hidden = new Set(extras.hiddenServers || []);
+        if (hidden.has(id)) hidden.delete(id); else hidden.add(id);
+        const patch = { hiddenServers: [...hidden] };
+        if (hidden.has(extras.defaultPlayer)) patch.defaultPlayer = ''; // a hidden server can no longer be the default player
+        saveExtras(patch);
     };
 
     const moveNode = (id, dir) => {
@@ -292,6 +302,51 @@ export default function ManageSitesPage() {
                                 </button>
                             </div>
                         </div>
+
+                        <div className="rounded-xl border border-white/10 bg-black/25 p-3.5 sm:p-4 flex flex-col gap-3">
+                            <div className="min-w-0">
+                                <h3 className="text-sm font-bold text-white flex items-center gap-2"><IconEyeOff size={15} className="text-amber-400" /> Hide a server on the pages</h3>
+                                <p className="text-xs ms-muted mt-1">
+                                    Pick a server from the list and press Hide. Its links, the old ones too, disappear from the download page and the player. Nothing is deleted: press Show and they come back. (The switch on each card below only decides where new uploads go.)
+                                </p>
+                            </div>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                                <select className="ms-input flex-1 min-w-0" aria-label="Server to hide or show" value={hideSel} onChange={(e) => setHideSel(e.target.value)}>
+                                    <option value="">Choose a server...</option>
+                                    {nodes.map(n => (
+                                        <option key={n.id} value={n.id}>{n.name}{(extras.hiddenServers || []).includes(n.id) ? '  (hidden)' : ''}</option>
+                                    ))}
+                                </select>
+                                {(() => {
+                                    const isHidden = !!hideSel && (extras.hiddenServers || []).includes(hideSel);
+                                    return (
+                                        <button
+                                            type="button"
+                                            disabled={!hideSel}
+                                            onClick={() => { toggleShown(hideSel); }}
+                                            className={`ms-btn sm:w-40 justify-center ${isHidden ? 'ms-btn-soft' : 'ms-btn-ghost'} disabled:opacity-40`}
+                                        >
+                                            {isHidden ? <><IconEye size={15} /> Show again</> : <><IconEyeOff size={15} /> Hide on pages</>}
+                                        </button>
+                                    );
+                                })()}
+                            </div>
+                            {(extras.hiddenServers || []).length > 0 ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs ms-muted">Hidden now:</span>
+                                    {(extras.hiddenServers || []).map(id => {
+                                        const n = nodes.find(x => x.id === id);
+                                        return (
+                                            <button key={id} type="button" onClick={() => toggleShown(id)} title="Show again" aria-label={`Show ${n ? n.name : id} again`} className="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-2 rounded-full border border-amber-500/35 bg-amber-500/10 text-amber-300 text-xs font-semibold cursor-pointer hover:bg-amber-500/20">
+                                                {n ? n.name : id} <IconX size={12} />
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <p className="text-xs ms-muted">No server is hidden. Every server with a link is shown.</p>
+                            )}
+                        </div>
                     </section>
 
                     <ProfilesEditor supabase={supabase} userId={user?.id} nodes={nodes} />
@@ -302,7 +357,7 @@ export default function ManageSitesPage() {
                             return (
                                 <div
                                     key={node.id}
-                                    className={`ms-card p-4 flex flex-col gap-4 min-w-0 transition-colors ${node.active ? 'border-emerald-500/30' : 'opacity-80'}`}
+                                    className={`ms-card p-4 flex flex-col gap-4 min-w-0 transition-colors ${(extras.hiddenServers || []).includes(node.id) ? 'border-amber-500/30' : node.active ? 'border-emerald-500/30' : 'opacity-80'}`}
                                 >
                                     <div className="flex items-start gap-3">
                                         <div className="flex flex-col items-center gap-1 shrink-0">
@@ -318,6 +373,7 @@ export default function ManageSitesPage() {
                                                 <span className={`ms-badge ${type === 'download' ? 'ms-badge-amber' : 'ms-badge-blue'}`}>{type}</span>
                                                 <span className="ms-badge">Limit {node.limit}</span>
                                                 <span className={`ms-badge ${node.active ? 'ms-badge-green' : ''}`}>{node.pdlinkBox ? (node.active ? 'Temporary links' : 'Off') : node.active ? 'Active' : 'Off'}</span>
+                                                {(extras.hiddenServers || []).includes(node.id) && <span className="ms-badge ms-badge-amber">Hidden on pages</span>}
                                             </div>
                                         </div>
                                         <button

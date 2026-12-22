@@ -60,7 +60,7 @@ async function EmbedContent({ params }) {
     // ডোমেইন বদলালে এখানেই নতুন ডোমেইন দিয়ে লিংক বানানো হয়; শুধু যেসব সার্ভারে প্লেয়ার (embed) আছে
     const cfg = parseConfig(file.config);
     // the owner's own order (Manage Sites > Server order)
-    let servers = sortByOrder(resolveMirrors(file.mirrors, file.domains).filter((m) => m.embed), cfg.order)
+    let servers = sortByOrder(resolveMirrors(file.mirrors, file.domains, cfg.hiddenServers).filter((m) => m.embed), cfg.order)
         .map((m) => ({ key: m.id, name: m.name })); // no host URLs in the page source: the player asks /api/embed-src for the active one
 
     // our own fast players: only when switched on, and only while the Drive file still exists
@@ -77,7 +77,7 @@ async function EmbedContent({ params }) {
     }
 
     if (servers.length === 0) {
-        return <Message title="No player server" lines={[`File: ${file.name}`, 'This file has no streaming-server links (mirrors are empty or download-only).']} />;
+        return <Message title="No player server" lines={[`File: ${file.name}`, 'This file has no streaming-server links (mirrors are empty, download-only, or switched off in Manage Sites).']} />;
     }
 
     return <EmbedPlayer servers={servers} title={file.name} downloadHref={`/file/${file.id}`} fileId={file.id} config={cfg} />;

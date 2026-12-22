@@ -176,10 +176,18 @@ export function dlLinkFrom(dl, rawCode) {
     return !path || path === '/' ? `${dl}/?v=${code}` : `${dl}/${code}`;
 }
 
-export function resolveMirrors(list, domains = {}) {
+// hidden = server ids the owner switched off in Manage Sites ("Show on pages"): their links (old ones too) are left out of the download page and the player.
+// The links stay saved; switching the server on again brings them back. Repair / upload call this without `hidden`, so they still see everything.
+// PDLink's own hosts (GoFile, Pixeldrain, VikingFile, BuzzHeavier, Cloud/MEGA) are hidden one by one inside the PDLink row (`hide` = their PDLink ids).
+export const PD_HOST_ID = { gofile: 'gofile', pixeldrain: 'pixeldrain', vikingfile: 'vikingfile', buzzheavier: 'buzzheavier', mega: 'cloud' };
+export function resolveMirrors(list, domains = {}, hidden = null) {
     const out = [];
+    const off = Array.isArray(hidden) && hidden.length ? new Set(hidden.map(String)) : null;
+    const pdOff = off ? Object.keys(PD_HOST_ID).filter((k) => off.has(k)).map((k) => PD_HOST_ID[k]) : [];
     for (const m of Array.isArray(list) ? list : []) {
-        out.push(resolveMirror(m, domains));
+        if (off && m && off.has(String(m.id))) continue;
+        if (off && m && m.id === 'pdlink' && pdOff.length >= Object.keys(PD_HOST_ID).length) continue; // every PDLink host is switched off
+        out.push(pdOff.length && m && m.id === 'pdlink' ? withPdHide(resolveMirror(m, domains), pdOff) : resolveMirror(m, domains));
         // VidShared also gives a multi-quality download: shown as its own download link once "Set download link" is filled in Manage Sites
         // servers with a `dl` path (FileSunny, TodayFiles) or a `dlHost` (Abyss) also give their download page as its own download row
         const sc = m && SERVERS[m.id];
@@ -197,6 +205,10 @@ export function resolveMirrors(list, domains = {}) {
         }
     }
     return out;
+}
+function withPdHide(r, pdOff) {
+    if (!r || !r.dynamic || !r.url) return r;
+    return { ...r, hide: pdOff, url: `${r.url}${r.url.includes('?') ? '&' : '?'}hide=${pdOff.join(',')}` };
 }
 // The owner's own server order (Manage Sites > Server order). Works on any list whose items have an `id`.
 // Listed ids come first, in that order; servers that are not in the list keep their old order after them.
