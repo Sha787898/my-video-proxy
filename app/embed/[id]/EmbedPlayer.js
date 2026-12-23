@@ -64,6 +64,33 @@ export default function EmbedPlayer({ servers, title, downloadHref, fileId, conf
         try { if (r && new URL(r).origin === window.location.origin) r = ''; } catch (e) { r = ''; }
         setHostPage(/^https?:\/\//i.test(r) ? r.slice(0, 900) : '');
     }, []);
+    // Browsers tell an embedded player only the SITE of the page it sits on (not the exact page). If the owner put the small "page address" snippet
+    // (Player Settings > Source) on his site, the page answers this question with its address, so Source can open the exact page.
+    // The answer is only ever used when it belongs to one of the owner's own sites (see pickSource on the download page), so a forged answer does nothing.
+    useEffect(() => {
+        let inFrame = false;
+        try { inFrame = window.parent && window.parent !== window; } catch (e) { inFrame = false; }
+        if (!inFrame) return undefined;
+        let got = false;
+        const onMsg = (ev) => {
+            if (ev.source !== window.parent) return;
+            const d = ev.data;
+            if (!d || d.ms !== 'page' || typeof d.url !== 'string') return;
+            try {
+                const u = new URL(d.url);
+                if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password) return;
+                u.hash = '';
+                got = true;
+                setHostPage(u.href.slice(0, 900));
+            } catch (e) { /* not an address */ }
+        };
+        window.addEventListener('message', onMsg);
+        const ask = () => { if (!got) { try { window.parent.postMessage({ ms: 'where' }, '*'); } catch (e) { /* ignore */ } } };
+        ask();
+        const t1 = setTimeout(ask, 1200); // the page's snippet may load after the player
+        const t2 = setTimeout(ask, 3500);
+        return () => { window.removeEventListener('message', onMsg); clearTimeout(t1); clearTimeout(t2); };
+    }, []);
     const dlHref = hostPage && cfg.sourceDomains && cfg.sourceDomains.length && downloadHref ? `${downloadHref}${downloadHref.includes('?') ? '&' : '?'}src=${encodeURIComponent(hostPage)}` : downloadHref;
     const can = (k) => !isLocked(cfg.locked, k);
     const prefs = useMemo(() => {

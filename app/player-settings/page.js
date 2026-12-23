@@ -212,6 +212,17 @@ export default function PlayerSettingsPage() {
     const [msg, setMsg] = useState(null); // { ok, text }
     const [btns, setBtns] = useState({ vlcPlayer: true, vlcPage: true }); // extra buttons the admin can switch off
     const [srcText, setSrcText] = useState(''); // "Source" sites, one per line (first = where visitors go when the embed is on somebody else's site)
+    const [pageOrigins, setPageOrigins] = useState([]); // the player addresses the "page address" snippet answers to
+    const [snipCopied, setSnipCopied] = useState(false);
+    useEffect(() => {
+        const o = [];
+        const e = String(process.env.NEXT_PUBLIC_EMBED_ORIGIN || '').replace(/\/+$/, '');
+        if (/^https?:\/\//i.test(e)) o.push(e);
+        try { o.push(window.location.origin); } catch (x) { /* ignore */ }
+        setPageOrigins([...new Set(o)]);
+    }, []);
+    const snippet = `<script>\naddEventListener('message', function (e) {\n  var d = e.data;\n  if (d && d.ms === 'where' && e.source && ${JSON.stringify(pageOrigins.length ? pageOrigins : ['https://YOUR-SITE'])}.indexOf(e.origin) > -1) {\n    e.source.postMessage({ ms: 'page', url: location.href.split('#')[0] }, e.origin);\n  }\n});\n</` + `script>`;
+    const copySnippet = async () => { try { await navigator.clipboard.writeText(snippet); setSnipCopied(true); setTimeout(() => setSnipCopied(false), 1800); } catch (x) { /* ignore */ } };
 
     useEffect(() => {
         let dead = false;
@@ -435,7 +446,18 @@ export default function PlayerSettingsPage() {
                                         </p>
                                     );
                                 })()}
-                                <style>{`.ps-src { width: 100%; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; }`}</style>
+                                <div className="mt-4 rounded-xl border border-white/10 bg-black/25 p-3.5">
+                                    <h3 className="text-sm font-bold text-white">Make Source open the exact page</h3>
+                                    <p className="ms-muted text-xs mt-1">
+                                        A browser tells an embedded player only the <b>site</b> it sits on, never the exact page, so Source would open your home page.
+                                        Paste this small snippet <b>once</b> into the head (or footer) of your site. After that every embed asks its page for the address, and Source opens that page,
+                                        for example <span className="ms-code">https://yoursite.com/episode/signal/1-1</span>. It only answers your own player address and only tells the page address.
+                                        An embed on somebody else&apos;s site still goes to the first line above. Embed codes made here already carry the setting that lets the browser share the page address too.
+                                    </p>
+                                    <pre className="ps-snip" tabIndex={0}>{snippet}</pre>
+                                    <button type="button" onClick={copySnippet} className="ms-btn ms-btn-sm ms-btn-ghost mt-2">{snipCopied ? 'Copied' : 'Copy snippet'}</button>
+                                </div>
+                                <style>{`.ps-snip { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.08); background: rgba(0,0,0,.35); color: #cbd5e1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.55; overflow-x: auto; white-space: pre; } .ps-src { width: 100%; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; }`}</style>
                             </section>
                         </div>
 

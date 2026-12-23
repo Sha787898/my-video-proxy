@@ -77,7 +77,7 @@ export default function RemoteUploadPage() {
                     original: cleanLink,
                     embed: embedUrl,
                     watch: watchUrl,
-                    iframeCode: `<iframe src="${embedUrl}" width="100%" height="400px" frameborder="0" allowfullscreen></iframe>`
+                    iframeCode: `<iframe src="${embedUrl}" width="100%" height="400px" frameborder="0" referrerpolicy="unsafe-url" allowfullscreen></iframe>`
                 };
             });
 

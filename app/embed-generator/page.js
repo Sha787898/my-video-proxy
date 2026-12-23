@@ -106,7 +106,7 @@ export default function LinkGeneratorPage() {
         return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
     }, [chosen, domains]);
 
-    const iframeOf = (u) => `<iframe src="${u}" width="100%" height="100%" frameborder="0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
+    const iframeOf = (u) => `<iframe src="${u}" width="100%" height="100%" frameborder="0" referrerpolicy="unsafe-url" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
 
     // the list of {label, url, kind} for one file in advanced mode
     const linkItems = (f) => {

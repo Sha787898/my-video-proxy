@@ -23,7 +23,7 @@ export function buildCopy(kind, files, links) {
         const l = links(f);
         const title = f.name || 'Untitled';
         if (kind === 'titleFile') return `${title}${f.size ? ` [${f.size}]` : ''}\n${l.page}`;
-        if (kind === 'iframe') return `<iframe src="${l.embed}" width="100%" height="100%" frameborder="0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
+        if (kind === 'iframe') return `<iframe src="${l.embed}" width="100%" height="100%" frameborder="0" referrerpolicy="unsafe-url" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
         if (kind === 'servers') return [title, ...((l.servers || []).map((s) => `${s.name}: ${s.url}`))].join('\n');
         if (kind === 'markdown') return `- [${title}](${l.page})${f.size ? ` (${f.size})` : ''}`;
         if (kind === 'csv') return [title, f.size || '', l.embed, l.page].map((x) => `"${String(x).replace(/"/g, '""')}"`).join(',');
