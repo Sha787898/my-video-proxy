@@ -221,7 +221,7 @@ export default function PlayerSettingsPage() {
         try { o.push(window.location.origin); } catch (x) { /* ignore */ }
         setPageOrigins([...new Set(o)]);
     }, []);
-    const snippet = `<script>\naddEventListener('message', function (e) {\n  var d = e.data;\n  if (d && d.ms === 'where' && e.source && ${JSON.stringify(pageOrigins.length ? pageOrigins : ['https://YOUR-SITE'])}.indexOf(e.origin) > -1) {\n    e.source.postMessage({ ms: 'page', url: location.href.split('#')[0] }, e.origin);\n  }\n});\n</` + `script>`;
+    const snippet = `<script>\naddEventListener('message', function (e) {\n  var d = e.data;\n  if (d && d.ms === 'where' && e.source && ${JSON.stringify(pageOrigins.length ? pageOrigins : ['https://YOUR-SITE'])}.indexOf(e.origin) > -1) {\n    var u; try { u = top.location.href; } catch (x) { u = location.href; }\n    e.source.postMessage({ ms: 'page', url: String(u).split('#')[0] }, e.origin);\n  }\n});\n</` + `script>`;
     const copySnippet = async () => { try { await navigator.clipboard.writeText(snippet); setSnipCopied(true); setTimeout(() => setSnipCopied(false), 1800); } catch (x) { /* ignore */ } };
 
     useEffect(() => {
@@ -451,7 +451,7 @@ export default function PlayerSettingsPage() {
                                     <p className="ms-muted text-xs mt-1">
                                         A browser tells an embedded player only the <b>site</b> it sits on, never the exact page, so Source would open your home page.
                                         Paste this small snippet <b>once</b> into the head (or footer) of your site. After that every embed asks its page for the address, and Source opens that page,
-                                        for example <span className="ms-code">https://yoursite.com/episode/signal/1-1</span>. It only answers your own player address and only tells the page address.
+                                        for example <span className="ms-code">https://yoursite.com/episode/signal/1-1</span>. If your site shows the player inside its own embed page (for example /embed/123) that sits in the episode page, the snippet gives the address of the <b>episode page</b> (the top page of your own site). It only answers your own player address and only tells the page address.
                                         An embed on somebody else&apos;s site still goes to the first line above. Embed codes made here already carry the setting that lets the browser share the page address too.
                                     </p>
                                     <pre className="ps-snip" tabIndex={0}>{snippet}</pre>
