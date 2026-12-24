@@ -4,7 +4,7 @@ import { use, Suspense, useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { resolveMirrors, sortByOrder, DIRECT_HOSTS } from '../../utils/mirrors';
 import { embedBase } from '../../utils/embedOrigin';
-import { parseConfig, resolvePrefs, readOverrides, saveOverrides, isLocked, themeVars, THEMES, BGS, BRANDS, SURFACES, TEMPLATES, pickSource } from '../../utils/playerConfig';
+import { parseConfig, resolvePrefs, readOverrides, saveOverrides, isLocked, themeVars, THEMES, BGS, BRANDS, SURFACES, TEMPLATES, pickSource, rememberPage } from '../../utils/playerConfig';
 import { Bg3D, BrandMark } from '../../components/Bg3D';
 import { trackView } from '../../utils/trackView';
 import Mascot from '../../components/Mascot';
@@ -714,6 +714,18 @@ function FileDownloadContent({ params }) {
         return () => { dead = true; };
     }, [id]);
     const source = pickSource(srcRaw, cfgObj.sourceDomains, storedSrc);
+    // the Download button of the player brings the exact page in ?src=: remember it too (only a page of the owner's own sites is kept, the server checks it again)
+    useEffect(() => {
+        let q = '';
+        try { q = new URLSearchParams(window.location.search).get('src') || ''; } catch (e) { q = ''; }
+        const page = q && id && id !== 'default' && cfgObj.sourceDomains && cfgObj.sourceDomains.length ? rememberPage(q, cfgObj.sourceDomains) : '';
+        if (!page) return;
+        const mark = `ms_sp_${id}`;
+        try { if (sessionStorage.getItem(mark) === page) return; } catch (e) { /* ignore */ }
+        fetch('/api/source-page', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, url: page }) })
+            .then((r) => r.json()).then((j) => { if (j && j.ok) { try { sessionStorage.setItem(mark, page); } catch (e) { /* ignore */ } } }).catch(() => {});
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [id, JSON.stringify(cfgObj.sourceDomains || [])]);
 
     const mirrors = resolveMirrors(file?.mirrors, file?.domains, cfgObj.hiddenServers).filter((m) => m.url);
     // one row per server: a server that has its own download row (Abyss, FileSunny, TodayFiles, VidShared) is listed once, as a download.

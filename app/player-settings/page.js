@@ -214,6 +214,12 @@ export default function PlayerSettingsPage() {
     const [srcText, setSrcText] = useState(''); // "Source" sites, one per line (first = where visitors go when the embed is on somebody else's site)
     const [pageOrigins, setPageOrigins] = useState([]); // the player addresses the "page address" snippet answers to
     const [snipCopied, setSnipCopied] = useState(false);
+    const [srcMem, setSrcMem] = useState(null); // null = checking, true = sql/source-pages.sql is installed, false = not yet
+    useEffect(() => {
+        let dead = false;
+        fetch('/api/source-page', { cache: 'no-store' }).then((r) => r.json()).then((j) => { if (!dead) setSrcMem(!!(j && j.installed)); }).catch(() => { if (!dead) setSrcMem(null); });
+        return () => { dead = true; };
+    }, []);
     useEffect(() => {
         const o = [];
         const e = String(process.env.NEXT_PUBLIC_EMBED_ORIGIN || '').replace(/\/+$/, '');
@@ -459,6 +465,8 @@ export default function PlayerSettingsPage() {
                                         The player remembers the last page of <b>your own sites</b> where each video was shown, and Source on that link opens it. Only your own listed sites are ever remembered.
                                         This needs <code className="ms-code">sql/source-pages.sql</code> to be run once in Supabase; without it Source simply goes to the first line above.
                                     </p>
+                                    {srcMem === true && <p className="text-xs mt-2 font-semibold" style={{ color: '#4ade80' }}>✔ Download-link memory is installed. A video&apos;s page is remembered the next time its player is opened on your site.</p>}
+                                    {srcMem === false && <p className="text-xs mt-2 font-semibold" style={{ color: '#fbbf24' }}>✖ Not installed yet: run <span className="ms-code">sql/source-pages.sql</span> once in Supabase (SQL Editor), then reload this page.</p>}
                                     <pre className="ps-snip" tabIndex={0}>{snippet}</pre>
                                     <button type="button" onClick={copySnippet} className="ms-btn ms-btn-sm ms-btn-ghost mt-2">{snipCopied ? 'Copied' : 'Copy snippet'}</button>
                                 </div>

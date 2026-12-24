@@ -29,8 +29,17 @@ export async function POST(request) {
     const { data: file, error } = await supabase.rpc('public_file', { p_id: id });
     if (error || !file) return reply(404, { error: 'Not found' });
     const page = rememberPage(String(body?.url || ''), extrasOf(file.config).sourceDomains);
-    if (!page) return reply(200, { ok: false }); // not one of the owner's pages: nothing is kept
+    if (!page) return reply(200, { ok: false, why: 'page' }); // not one of the owner's pages: nothing is kept
 
     const { error: e2 } = await supabase.rpc('report_source_page', { p_id: id, p_url: page });
-    return reply(200, { ok: !e2 });
+    return reply(200, e2 ? { ok: false, why: 'sql' } : { ok: true });
+}
+
+// Player Settings asks whether sql/source-pages.sql has been run (both functions exist)
+export async function GET(request) {
+    const site = request.headers.get('sec-fetch-site');
+    if (site && site !== 'same-origin') return reply(403, { error: 'Forbidden' });
+    const a = await supabase.rpc('get_source_page', { p_id: '_check' });
+    const b = await supabase.rpc('report_source_page', { p_id: '_check', p_url: '' });
+    return reply(200, { installed: !a.error && !b.error });
 }

@@ -102,8 +102,9 @@ export default function EmbedPlayer({ servers, title, downloadHref, fileId, conf
         const send = () => {
             const mark = `ms_sp_${fileId}`;
             try { if (sessionStorage.getItem(mark) === page) return; } catch (e) { /* storage blocked: report anyway */ }
-            try { sessionStorage.setItem(mark, page); } catch (e) { /* ignore */ }
-            fetch('/api/source-page', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: fileId, url: page }), keepalive: true }).catch(() => {});
+            // the mark is set only once the server confirmed the save, so a failed try (for example before the SQL was installed) is tried again on the next load
+            fetch('/api/source-page', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: fileId, url: page }), keepalive: true })
+                .then((r) => r.json()).then((j) => { if (j && j.ok) { try { sessionStorage.setItem(mark, page); } catch (e) { /* ignore */ } } }).catch(() => {});
         };
         const t = setTimeout(send, hostFromPage ? 300 : 4200);
         return () => clearTimeout(t);
