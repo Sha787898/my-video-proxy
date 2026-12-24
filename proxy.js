@@ -20,7 +20,7 @@ export function proxy(request) {
     const host = (request.headers.get('host') || '').toLowerCase();
     const { pathname, search } = request.nextUrl;
     const isEmbedPath = pathname === '/embed' || pathname.startsWith('/embed/');
-    const isApiPath = pathname === '/api/embed-src' || pathname === '/api/embed-check' || pathname === '/api/track' || pathname === '/api/pdlink'; // the player asks these for the real server URL and for the auto-switch check; the download page asks /api/pdlink for a fresh PDLink link
+    const isApiPath = pathname === '/api/embed-src' || pathname === '/api/embed-check' || pathname === '/api/track' || pathname === '/api/pdlink' || pathname === '/api/source-page'; // the player asks these for the real server URL and for the auto-switch check; the download page asks /api/pdlink for a fresh PDLink link
     const isFilePath = pathname.startsWith('/file/'); // public download page, safe to show on the player host too
     const isPlayerAsset = pathname.startsWith('/player/pro/'); // the Pro player's decoder files (core.js, core.wasm): plain static files, nothing private
 

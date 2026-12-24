@@ -698,7 +698,22 @@ function FileDownloadContent({ params }) {
         setSrcRaw(String(v).slice(0, 900));
     }, [id]);
     // "Source": back to the page the embed was on if it is one of the owner's sites, else to the owner's first site (nothing when the owner listed none)
-    const source = pickSource(srcRaw, cfgObj.sourceDomains);
+    // A direct download link (shared on its own, or opened from some other site) has no page to go back to, so the page this file's embed was last
+    // seen on is looked up (remembered by the embed player, only ever one of the owner's own sites; ignored when the SQL was not installed).
+    const [storedSrc, setStoredSrc] = useState('');
+    useEffect(() => {
+        let dead = false;
+        setStoredSrc('');
+        (async () => {
+            try {
+                if (!id || id === 'default') return;
+                const { data, error } = await supabase.rpc('get_source_page', { p_id: id });
+                if (!dead && !error && typeof data === 'string') setStoredSrc(data);
+            } catch (e) { /* not installed: the first listed site is used */ }
+        })();
+        return () => { dead = true; };
+    }, [id]);
+    const source = pickSource(srcRaw, cfgObj.sourceDomains, storedSrc);
 
     const mirrors = resolveMirrors(file?.mirrors, file?.domains, cfgObj.hiddenServers).filter((m) => m.url);
     // one row per server: a server that has its own download row (Abyss, FileSunny, TodayFiles, VidShared) is listed once, as a download.

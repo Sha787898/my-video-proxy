@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { trackView } from '../../utils/trackView';
-import { THEMES, LOADERS, LOOKS, WAITS, parseConfig, resolvePrefs, readOverrides, saveOverrides, isLocked, themeVars } from '../../utils/playerConfig';
+import { THEMES, LOADERS, LOOKS, WAITS, rememberPage, parseConfig, resolvePrefs, readOverrides, saveOverrides, isLocked, themeVars } from '../../utils/playerConfig';
 
 // Watch Party uses Supabase Realtime "broadcast" only (no database table needed)
 const sb = createClient(
@@ -55,8 +55,10 @@ export default function EmbedPlayer({ servers, title, downloadHref, fileId, conf
     const [partyForce, setPartyForce] = useState(false);
     const cfg = useMemo(() => parseConfig(config), [config]);
     // the page this player is shown on, for the Source button of the download page (the browser tells the exact page, or only the site when
-    // the embedding page hides it; nothing is sent anywhere: it only travels in the Download link of this player)
+    // the embedding page hides it). It travels in the Download link of this player, and when it is an exact page of one of the owner's own sites
+    // it is also remembered for this file (/api/source-page), so a shared direct download link can still open that page.
     const [hostPage, setHostPage] = useState('');
+    const [hostFromPage, setHostFromPage] = useState(false); // true once the page itself (snippet) told its address
     useEffect(() => {
         let r = '';
         try { r = document.referrer || ''; } catch (e) { r = ''; }
@@ -82,6 +84,7 @@ export default function EmbedPlayer({ servers, title, downloadHref, fileId, conf
                 u.hash = '';
                 got = true;
                 setHostPage(u.href.slice(0, 900));
+                setHostFromPage(true);
             } catch (e) { /* not an address */ }
         };
         window.addEventListener('message', onMsg);
@@ -91,6 +94,20 @@ export default function EmbedPlayer({ servers, title, downloadHref, fileId, conf
         const t2 = setTimeout(ask, 3500);
         return () => { window.removeEventListener('message', onMsg); clearTimeout(t1); clearTimeout(t2); };
     }, []);
+    // remembered a few seconds after the page address is known, so that the answer of the page snippet (the real page) can replace the first guess
+    // (the referrer, which may be only the small embed page of the site); the server keeps the first address it gets for a while.
+    useEffect(() => {
+        const page = hostPage && fileId && cfg.sourceDomains && cfg.sourceDomains.length ? rememberPage(hostPage, cfg.sourceDomains) : '';
+        if (!page) return undefined;
+        const send = () => {
+            const mark = `ms_sp_${fileId}`;
+            try { if (sessionStorage.getItem(mark) === page) return; } catch (e) { /* storage blocked: report anyway */ }
+            try { sessionStorage.setItem(mark, page); } catch (e) { /* ignore */ }
+            fetch('/api/source-page', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: fileId, url: page }), keepalive: true }).catch(() => {});
+        };
+        const t = setTimeout(send, hostFromPage ? 300 : 4200);
+        return () => clearTimeout(t);
+    }, [hostPage, hostFromPage, fileId, cfg.sourceDomains]);
     const dlHref = hostPage && cfg.sourceDomains && cfg.sourceDomains.length && downloadHref ? `${downloadHref}${downloadHref.includes('?') ? '&' : '?'}src=${encodeURIComponent(hostPage)}` : downloadHref;
     const can = (k) => !isLocked(cfg.locked, k);
     const prefs = useMemo(() => {

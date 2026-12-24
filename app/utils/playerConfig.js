@@ -172,20 +172,46 @@ export function cleanSourceList(raw) {
 }
 
 // src = the page the embed was shown on (may be missing or forged: it is only ever followed when it belongs to a listed site)
+// stored = the page where the player of this file was last seen on one of the owner's sites (database, see /api/source-page); it is what a shared
+//          direct download link (no src at all) or an embed on somebody else's site leads to
 // answer: null (feature off) or { url, host, own } where own = the exact page of a listed site, else the first listed site
-export function pickSource(src, list) {
+// order: exact own page from src > stored own page > own site address from src (home) > first listed site
+export function pickSource(src, list, stored) {
     const sites = Array.isArray(list) ? list : [];
     if (!sites.length) return null;
-    let page = null;
-    try {
-        const u = new URL(String(src || ''));
-        if ((u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password && String(src).length <= 900) { u.hash = ''; page = u; }
-    } catch (e) { page = null; }
-    if (page) {
-        const h = page.hostname.toLowerCase().replace(/^www\./, '');
-        if (sites.some((e) => { const eh = hostPart(e); return eh && (h === eh || h.endsWith(`.${eh}`)); })) return { url: page.href, host: h, own: true };
-    }
+    const ownPage = (raw) => {
+        try {
+            const u = new URL(String(raw || ''));
+            if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || String(raw).length > 900) return null;
+            u.hash = '';
+            const h = u.hostname.toLowerCase().replace(/^www\./, '');
+            if (!sites.some((e) => { const eh = hostPart(e); return eh && (h === eh || h.endsWith(`.${eh}`)); })) return null;
+            return { url: u.href, host: h, exact: u.pathname.replace(/\/+$/, '') !== '' || !!u.search };
+        } catch (e) { return null; }
+    };
+    const a = ownPage(src);
+    if (a && a.exact) return { url: a.url, host: a.host, own: true };
+    const b = ownPage(stored);
+    if (b) return { url: b.url, host: b.host, own: true };
+    if (a) return { url: a.url, host: a.host, own: true };
     return { url: sites[0], host: hostPart(sites[0]), own: false };
+}
+
+// is this address an exact page (not just the home page) of one of the listed sites? Used before a page is remembered for a file.
+export function ownExactPage(raw, list) {
+    const sites = Array.isArray(list) ? list : [];
+    if (!sites.length) return '';
+    const r = pickSource(raw, sites);
+    if (!r || !r.own) return '';
+    try { const u = new URL(r.url); if (u.pathname.replace(/\/+$/, '') === '' && !u.search) return ''; return u.href.length <= 600 ? u.href : ''; } catch (e) { return ''; }
+}
+
+// the page worth REMEMBERING for a file: an exact page of the owner's own sites that is not an embed wrapper page (/embed/123 is the small
+// page that holds the player inside the real page, visitors should never be sent there)
+export function rememberPage(raw, list) {
+    const page = ownExactPage(raw, list);
+    if (!page) return '';
+    try { return /^\/(embed|player|iframe)(\/|$)/i.test(new URL(page).pathname) ? '' : page; } catch (e) { return ''; }
 }
 
 // raw = JSON string or object from the database (anything else -> no admin config)

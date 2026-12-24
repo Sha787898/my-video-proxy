@@ -454,6 +454,11 @@ export default function PlayerSettingsPage() {
                                         for example <span className="ms-code">https://yoursite.com/episode/signal/1-1</span>. If your site shows the player inside its own embed page (for example /embed/123) that sits in the episode page, the snippet gives the address of the <b>episode page</b> (the top page of your own site). It only answers your own player address and only tells the page address.
                                         An embed on somebody else&apos;s site still goes to the first line above. Embed codes made here already carry the setting that lets the browser share the page address too.
                                     </p>
+                                    <p className="ms-muted text-xs mt-2">
+                                        <b>Shared download links:</b> when a download link is opened on its own (copied from the address bar, shared in a chat, or opened from another site) there is no page to go back to.
+                                        The player remembers the last page of <b>your own sites</b> where each video was shown, and Source on that link opens it. Only your own listed sites are ever remembered.
+                                        This needs <code className="ms-code">sql/source-pages.sql</code> to be run once in Supabase; without it Source simply goes to the first line above.
+                                    </p>
                                     <pre className="ps-snip" tabIndex={0}>{snippet}</pre>
                                     <button type="button" onClick={copySnippet} className="ms-btn ms-btn-sm ms-btn-ghost mt-2">{snipCopied ? 'Copied' : 'Copy snippet'}</button>
                                 </div>
